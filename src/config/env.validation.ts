@@ -1,0 +1,60 @@
+import * as Joi from 'joi';
+
+/** Fails fast at boot if a required environment variable is missing or malformed. */
+export const envValidationSchema = Joi.object({
+  NODE_ENV: Joi.string().valid('development', 'test', 'production').default('development'),
+  PORT: Joi.number().default(3000),
+  API_PREFIX: Joi.string().default('api/v1'),
+  PUBLIC_APP_URL: Joi.string().uri().default('http://localhost:3001'),
+  INTERNAL_API_SECRET: Joi.string().min(32).allow('').default(''),
+  CORS_ORIGINS: Joi.string().allow('').default(''),
+
+  DB_HOST: Joi.string().required(),
+  DB_PORT: Joi.number().default(5432),
+  DB_USER: Joi.string().required(),
+  DB_PASSWORD: Joi.string().allow('').required(),
+  DB_NAME: Joi.string().required(),
+
+  JWT_ACCESS_SECRET: Joi.string().min(32).required(),
+  JWT_ACCESS_TTL: Joi.string().default('15m'),
+  JWT_REFRESH_SECRET: Joi.string().min(32).required().invalid(Joi.ref('JWT_ACCESS_SECRET')).messages({
+    'any.invalid': 'JWT_REFRESH_SECRET must be different from JWT_ACCESS_SECRET',
+  }),
+  JWT_REFRESH_TTL_DAYS: Joi.number().integer().min(1).default(90),
+  OTP_PEPPER: Joi.string().min(8).required(),
+  SUPER_ADMIN_PHONES: Joi.string().allow('').default(''),
+  SUPER_ADMIN_EMAILS: Joi.string().allow('').default(''),
+  PHONE_LOGIN_ENABLED: Joi.string().valid('true', 'false').default('false'),
+
+  OTP_CHANNEL: Joi.string().valid('console', 'whatsapp').default('console'),
+  WHATSAPP_PHONE_NUMBER_ID: Joi.string().allow('').default(''),
+  WHATSAPP_ACCESS_TOKEN: Joi.string().allow('').default(''),
+  WHATSAPP_OTP_TEMPLATE: Joi.string().default('login_otp'),
+
+  GOOGLE_CLIENT_ID: Joi.string().allow('').default(''),
+  TURNSTILE_SECRET: Joi.string().allow('').default(''),
+
+  SECRETS_MASTER_KEY: Joi.string().base64().required(),
+
+  R2_ACCOUNT_ID: Joi.string().allow('').default(''),
+  R2_ACCESS_KEY_ID: Joi.string().allow('').default(''),
+  R2_SECRET_ACCESS_KEY: Joi.string().allow('').default(''),
+  R2_BUCKET: Joi.string().allow('').default(''),
+  R2_PUBLIC_BASE_URL: Joi.string().uri().allow('').default(''),
+  MAX_UPLOAD_MB: Joi.number().min(1).max(20).default(5),
+
+  GMAIL_USER: Joi.string().allow('').default(''),
+  GMAIL_APP_PASSWORD: Joi.string().allow('').default(''),
+
+  JOBS_ENABLED: Joi.boolean().default(true),
+})
+  // The console OTP channel returns the code in the API response: never allow it in production.
+  .custom((value, helpers) => {
+    if (value.NODE_ENV === 'production' && value.PHONE_LOGIN_ENABLED === 'true') {
+      return helpers.message({ custom: 'PHONE_LOGIN_ENABLED=true is a development/testing switch and is not allowed in production (users sign in with Google)' });
+    }
+    if (value.NODE_ENV === 'production' && value.OTP_CHANNEL === 'console') {
+      return helpers.message({ custom: 'OTP_CHANNEL=console is not allowed in production' });
+    }
+    return value;
+  });

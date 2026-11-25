@@ -1,0 +1,11 @@
+node_modules
+dist
+coverage
+.env
+*.log
+tsconfig.tsbuildinfo
+
+# real server settings (only the *.example files belong in git)
+deploy/.env
+deploy/api.env
+deploy/web.env

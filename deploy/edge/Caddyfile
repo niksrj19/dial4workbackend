@@ -1,0 +1,15 @@
+# Hand-written sites (optional). Most apps don't need anything here: they publish themselves
+# with Docker labels. Use this file for sites that aren't containers on the "edge" network,
+# or to keep an existing project working while you move it to labels.
+#
+# Global options:
+{
+	email you@example.com
+}
+
+# Example — an older project whose containers are on its own network (attach that network to
+# the edge caddy service, see README "Moving an existing project"):
+#
+# smartcity.example.com {
+#	reverse_proxy smartcity-api-1:3000
+# }

@@ -1,0 +1,147 @@
+# API pipeline
+#   every push / pull request → type-check, unit + e2e tests (real Postgres + PostGIS), build
+#   push to main (or manual run) → build Docker image → push to ghcr.io → deploy to the VPS
+#
+# Repository secrets (Settings → Secrets and variables → Actions → Secrets):
+#   VPS_HOST         server IP or hostname
+#   VPS_USER         deploy            (created by deploy/setup-vps.sh)
+#   VPS_SSH_KEY      private key whose public half was given to setup-vps.sh
+#   VPS_KNOWN_HOSTS  output of:  ssh-keyscan -H <server-ip>
+# Optional variable: VPS_PORT (default 22)
+name: API CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: api-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Type-check & tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: marketplace_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d marketplace_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      TEST_DB_HOST: localhost
+      TEST_DB_PORT: "5432"
+      TEST_DB_USER: postgres
+      TEST_DB_PASSWORD: postgres
+      TEST_DB_NAME: marketplace_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Type-check
+        run: npx tsc --noEmit
+      - name: Unit + e2e tests
+        run: npm test -- --runInBand
+      - name: Build
+        run: npm run build
+
+  image:
+    name: Build & push image
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.names.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: names
+        name: Image name (registry names must be lowercase)
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/skills-marketplace-api" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ steps.names.outputs.image }}:${{ github.sha }}
+            ${{ steps.names.outputs.image }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy to VPS
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    env:
+      SSH_TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+      SSH_PORT: ${{ vars.VPS_PORT || '22' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: SSH key
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "${{ secrets.VPS_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          printf 'Host vps\n  HostName %s\n  User %s\n  Port %s\n  IdentityFile ~/.ssh/deploy_key\n  IdentitiesOnly yes\n' \
+            "${{ secrets.VPS_HOST }}" "${{ secrets.VPS_USER }}" "$SSH_PORT" > ~/.ssh/config
+      - name: Check the server is set up
+        run: |
+          ssh vps 'test -f /opt/dial4work/.env && test -f /opt/dial4work/api.env' || {
+            echo "::error::Create /opt/dial4work/.env and api.env on the server first (see deploy/README.md)"; exit 1; }
+          ssh vps 'docker network inspect edge >/dev/null 2>&1' || {
+            echo "::error::The shared 'edge' network/proxy is missing — set up /opt/edge first (deploy/edge/README.md)"; exit 1; }
+      - name: Copy stack files (compose, backup and deploy scripts)
+        run: |
+          ssh vps 'mkdir -p /opt/dial4work/backup'
+          scp -q deploy/compose.yml deploy/deploy.sh vps:/opt/dial4work/
+          scp -q deploy/backup/*.sh vps:/opt/dial4work/backup/
+          ssh vps 'chmod +x /opt/dial4work/deploy.sh /opt/dial4work/backup/*.sh'
+      - name: Deploy API (health-checked, automatic rollback)
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | ssh vps "docker login ghcr.io -u ${{ github.actor }} --password-stdin" >/dev/null
+          ssh vps 'cd /opt/dial4work && docker compose up -d db backup'
+          ssh vps "/opt/dial4work/deploy.sh api ${{ github.sha }}"
+      - name: Log out of the registry on the server
+        if: always()
+        run: ssh vps 'docker logout ghcr.io' >/dev/null 2>&1 || true
+      - name: Public health check
+        run: |
+          domain=$(ssh vps "grep -E '^API_DOMAIN=' /opt/dial4work/.env | cut -d= -f2-")
+          for _ in $(seq 1 20); do
+            if curl -fsS "https://${domain}/api/v1/health" >/dev/null; then echo "https://${domain} is up"; exit 0; fi
+            sleep 6
+          done
+          echo "::warning::https://${domain}/api/v1/health is not answering yet (DNS or certificate may still be propagating)"

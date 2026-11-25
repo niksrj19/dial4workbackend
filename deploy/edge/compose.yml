@@ -1,0 +1,67 @@
+# Shared HTTPS front door for every app on this VPS  (lives at /opt/edge/compose.yml)
+#
+#   Internet :80/:443 ──► edge-caddy ──► any container on the "edge" network that has caddy labels
+#
+# To publish a backend, add to its compose service (nothing to edit here):
+#     labels:
+#       caddy: api.example.com
+#       caddy.reverse_proxy: "{{upstreams 3000}}"     # the port the app listens on inside the container
+#     networks: [default, edge]
+#   networks:
+#     edge: { external: true }
+# HTTPS certificates are created and renewed automatically for each domain.
+#
+# Sites that aren't labelled containers (e.g. an older project) can be written in ./Caddyfile;
+# it is merged with the label-based sites.
+name: edge
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
+services:
+  caddy:
+    image: lucaslorentz/caddy-docker-proxy:ci-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      CADDY_INGRESS_NETWORKS: edge                      # only route to containers on this network
+      CADDY_DOCKER_CADDYFILE_PATH: /etc/caddy/Caddyfile # extra hand-written sites, merged with labels
+      DOCKER_HOST: tcp://docker-socket:2375             # read-only Docker API through the proxy below
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data        # certificates — keep this volume
+      - caddy_config:/config
+    networks: [edge, docker-api]
+    depends_on: [docker-socket]
+    logging: *logging
+
+  # Caddy only needs to *read* which containers exist and their labels. This proxy exposes just
+  # that part of the Docker API, so a bug in the web-facing container can't control Docker.
+  docker-socket:
+    image: tecnativa/docker-socket-proxy:latest
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      NETWORKS: 1
+      EVENTS: 1
+      PING: 1
+      VERSION: 1
+      POST: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [docker-api]
+    logging: *logging
+
+networks:
+  edge:
+    external: true      # created once:  docker network create edge
+  docker-api:
+    internal: true      # no internet access; only Caddy talks to the socket proxy
+
+volumes:
+  caddy_data: {}
+  caddy_config: {}

@@ -1,0 +1,151 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { In, Repository } from 'typeorm';
+import { Role, SELF_SERVICE_ROLES, STAFF_ROLES } from '../../common/auth/role.enum';
+import { AppError } from '../../common/errors/app-error';
+import { MeView, UpdateMeDto } from './dto/users.dto';
+import { UserDevice } from './entities/user-device.entity';
+import { User } from './entities/user.entity';
+
+/** Owns the `users` and `user_devices` tables. Other modules go through this service. */
+@Injectable()
+export class UsersService {
+  constructor(
+    @InjectRepository(User) private readonly users: Repository<User>,
+    @InjectRepository(UserDevice) private readonly devices: Repository<UserDevice>,
+  ) {}
+
+  findById(id: string) {
+    return this.users.findOne({ where: { id } });
+  }
+
+  async getById(id: string): Promise<User> {
+    const user = await this.findById(id);
+    if (!user) throw AppError.notFound({ entity: 'user' });
+    return user;
+  }
+
+  findByPhone(phone: string) {
+    return this.users.findOne({ where: { phone } });
+  }
+
+  findByEmail(email: string) {
+    return this.users.findOne({ where: { email: email.toLowerCase() } });
+  }
+
+  findManyByIds(ids: string[]) {
+    return ids.length ? this.users.find({ where: { id: In(ids) } }) : Promise.resolve([]);
+  }
+
+  createWithPhone(phone: string, extraRoles: Role[] = []) {
+    return this.users.save(
+      this.users.create({ phone, phoneVerifiedAt: new Date(), roles: [...extraRoles] }),
+    );
+  }
+
+  createWithEmail(email: string, name: string | null, photoUrl: string | null) {
+    return this.users.save(this.users.create({ email: email.toLowerCase(), name, photoUrl, roles: [] }));
+  }
+
+  /** Attach a verified phone to an existing account (e.g. a Google user becoming a worker). */
+  async attachVerifiedPhone(userId: string, phone: string): Promise<User> {
+    const owner = await this.findByPhone(phone);
+    if (owner && owner.id !== userId) throw new AppError('PHONE_TAKEN', HttpStatus.CONFLICT);
+    const user = await this.getById(userId);
+    user.phone = phone;
+    user.phoneVerifiedAt = new Date();
+    return this.users.save(user);
+  }
+
+  async updateMe(userId: string, dto: UpdateMeDto): Promise<User> {
+    const user = await this.getById(userId);
+    if (dto.name !== undefined) user.name = dto.name.trim();
+    if (dto.preferredLanguage !== undefined) user.preferredLanguage = dto.preferredLanguage;
+    if (dto.email !== undefined) {
+      const email = dto.email.trim().toLowerCase() || null;
+      if (email && email !== user.email) {
+        const owner = await this.findByEmail(email);
+        if (owner && owner.id !== userId) throw new AppError('EMAIL_TAKEN', HttpStatus.CONFLICT);
+      }
+      user.email = email;
+    }
+    return this.users.save(user);
+  }
+
+  /** customer / worker only — staff roles can never be self-assigned. */
+  async addSelfServiceRole(userId: string, role: Role): Promise<User> {
+    if (!(SELF_SERVICE_ROLES as readonly Role[]).includes(role)) {
+      throw new AppError('ROLE_NOT_ALLOWED', HttpStatus.FORBIDDEN);
+    }
+    const user = await this.getById(userId);
+    if (role === Role.Worker && !user.phoneVerifiedAt) {
+      // Workers' numbers are shown to customers, so the number must be proven first.
+      throw new AppError('PHONE_NOT_VERIFIED', HttpStatus.FORBIDDEN);
+    }
+    if (!user.roles.includes(role)) user.roles = [...user.roles, role];
+    return this.users.save(user);
+  }
+
+  /** Replace the staff roles of a user, keeping their customer/worker roles. Super admin only. */
+  async setStaffRoles(userId: string, staffRoles: Role[]): Promise<User> {
+    const user = await this.getById(userId);
+    const keep = user.roles.filter((r) => !(STAFF_ROLES as readonly Role[]).includes(r));
+    const valid = staffRoles.filter((r) => (STAFF_ROLES as readonly Role[]).includes(r));
+    user.roles = [...new Set([...keep, ...valid])];
+    return this.users.save(user);
+  }
+
+  /** Bootstrap: phones listed in SUPER_ADMIN_PHONES get the role on login. */
+  async ensureRole(user: User, role: Role): Promise<User> {
+    if (user.roles.includes(role)) return user;
+    user.roles = [...user.roles, role];
+    return this.users.save(user);
+  }
+
+  async setPhotoUrl(userId: string, photoUrl: string | null): Promise<User> {
+    const user = await this.getById(userId);
+    user.photoUrl = photoUrl;
+    return this.users.save(user);
+  }
+
+  async setStatus(userId: string, status: 'active' | 'suspended'): Promise<User> {
+    const user = await this.getById(userId);
+    user.status = status;
+    return this.users.save(user);
+  }
+
+  async recordDevice(userId: string, deviceId: string | undefined, userAgent?: string, ip?: string) {
+    if (!deviceId) return;
+    await this.devices
+      .createQueryBuilder()
+      .insert()
+      .values({ userId, deviceId: deviceId.slice(0, 128), userAgent: userAgent ?? null, ip: ip ?? null })
+      .orUpdate(['last_seen', 'user_agent', 'ip'], ['user_id', 'device_id'])
+      .execute();
+  }
+
+  /** How many different accounts used this device — a fraud signal for admins. */
+  countAccountsOnDevice(deviceId: string) {
+    return this.devices.count({ where: { deviceId } });
+  }
+
+  search(opts: { role?: Role; q?: string; limit: number; offset: number }) {
+    const qb = this.users.createQueryBuilder('u').orderBy('u.created_at', 'DESC').take(opts.limit).skip(opts.offset);
+    if (opts.role) qb.andWhere(':role = ANY(u.roles)', { role: opts.role });
+    if (opts.q) qb.andWhere('(u.name ILIKE :q OR u.phone LIKE :q OR u.email ILIKE :q)', { q: `%${opts.q}%` });
+    return qb.getManyAndCount();
+  }
+
+  toMe(user: User): MeView {
+    return {
+      id: user.id,
+      name: user.name,
+      phone: user.phone,
+      phoneVerified: !!user.phoneVerifiedAt,
+      email: user.email,
+      photoUrl: user.photoUrl,
+      roles: user.roles,
+      preferredLanguage: user.preferredLanguage,
+    };
+  }
+}

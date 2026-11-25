@@ -1,0 +1,89 @@
+# dial4work backend on the VPS  (lives at /opt/dial4work/compose.yml; CI copies it there on every deploy)
+#
+#   edge-caddy (shared, /opt/edge) ──► api (NestJS)  — published with the caddy labels below
+#                                        └──► db (Postgres + PostGIS)   private network, no public port
+#   backup: nightly pg_dump → local volume + private Cloudflare R2 bucket
+#
+# The web app runs on Vercel and calls https://${API_DOMAIN}/api/v1.
+# Values like ${API_DOMAIN} come from /opt/dial4work/.env (see .env.example).
+name: dial4work
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
+services:
+  db:
+    image: postgis/postgis:16-3.4-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: marketplace
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d marketplace"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [internal]
+    logging: *logging
+
+  api:
+    image: ghcr.io/${GHCR_OWNER:?set GHCR_OWNER in .env}/skills-marketplace-api:${API_TAG:-latest}
+    restart: unless-stopped
+    env_file: api.env
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_USER: postgres
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_NAME: marketplace
+      PUBLIC_APP_URL: https://${APP_DOMAIN:?set APP_DOMAIN in .env}
+      CORS_ORIGINS: https://${APP_DOMAIN}
+    labels:
+      # Published by the shared edge proxy (deploy/edge): HTTPS for this domain is automatic.
+      caddy: ${API_DOMAIN:?set API_DOMAIN in .env}
+      caddy.reverse_proxy: "{{upstreams 3000}}"
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [internal, edge]
+    logging: *logging
+    # Migrations run automatically when the container starts (npm run start:prod). No seeding.
+
+  backup:
+    image: postgres:16-alpine   # same major version as the database, for pg_dump
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/backup/entrypoint.sh"]
+    environment:
+      PGHOST: db
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: marketplace
+      BACKUP_CRON: ${BACKUP_CRON:-30 20 * * *}            # 20:30 UTC = 02:00 IST
+      BACKUP_KEEP_LOCAL_DAYS: ${BACKUP_KEEP_LOCAL_DAYS:-7}
+      BACKUP_KEEP_REMOTE_DAYS: ${BACKUP_KEEP_REMOTE_DAYS:-30}
+      BACKUP_R2_ACCOUNT_ID: ${BACKUP_R2_ACCOUNT_ID:-}
+      BACKUP_R2_ACCESS_KEY_ID: ${BACKUP_R2_ACCESS_KEY_ID:-}
+      BACKUP_R2_SECRET_ACCESS_KEY: ${BACKUP_R2_SECRET_ACCESS_KEY:-}
+      BACKUP_R2_BUCKET: ${BACKUP_R2_BUCKET:-}
+      BACKUP_PING_URL: ${BACKUP_PING_URL:-}
+    volumes:
+      - ./backup:/backup:ro
+      - backups:/backups
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [internal]
+    logging: *logging
+
+networks:
+  internal: {}            # db + api + backup only
+  edge:
+    external: true        # shared with the edge proxy (docker network create edge)
+
+volumes:
+  pgdata: {}
+  backups: {}
