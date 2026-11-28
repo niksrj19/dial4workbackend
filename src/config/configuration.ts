@@ -49,6 +49,11 @@ export interface AppConfig {
   };
   gmail: { user: string; appPassword: string };
   jobsEnabled: boolean;
+  /**
+   * The frontend's cache-clearing endpoint (https://www.dial4work.com/api/revalidate) and its
+   * shared secret. Empty = the API only clears its own cache.
+   */
+  frontendRevalidate: { url: string; secret: string };
 }
 
 const list = (v?: string) =>
@@ -101,4 +106,5 @@ export default (): AppConfig => ({
   },
   gmail: { user: process.env.GMAIL_USER ?? '', appPassword: process.env.GMAIL_APP_PASSWORD ?? '' },
   jobsEnabled: String(process.env.JOBS_ENABLED ?? 'true') === 'true',
+  frontendRevalidate: { url: process.env.FRONTEND_REVALIDATE_URL ?? '', secret: process.env.REVALIDATE_SECRET ?? '' },
 });

@@ -2,7 +2,9 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type { AdminActor } from '../../common/auth/admin-actor';
+import { CacheService } from '../../common/cache/cache.service';
 import { AuditService } from '../audit/audit.service';
+import { cacheKey, PublicDataService } from '../public-data/public-data.service';
 import { AppError } from '../../common/errors/app-error';
 import {
   CreateAreaDto,
@@ -22,6 +24,9 @@ export interface ResolvedArea {
   state: State;
 }
 
+/** Safety net only: changes clear the cache straight away. */
+const PICKER_TTL_MS = 6 * 60 * 60_000;
+
 const point = (lat?: number, lng?: number): GeoPoint | null =>
   lat !== undefined && lng !== undefined ? { type: 'Point', coordinates: [lng, lat] } : null;
 
@@ -38,15 +43,24 @@ export class LocationsService {
     @InjectRepository(City) private readonly cities: Repository<City>,
     @InjectRepository(Area) private readonly areas: Repository<Area>,
     private readonly audit: AuditService,
+    private readonly cache: CacheService,
+    private readonly publicData: PublicDataService,
   ) {}
 
   // ------------------------------------------------------------------ public (pickers)
+  // Cached in the API (they change rarely); every admin change clears them via PublicDataService.
   listCountries() {
-    return this.countries.find({ where: { isActive: true }, order: { nameEn: 'ASC' } });
+    return this.cache.wrap(cacheKey('locations', 'countries'), PICKER_TTL_MS, () =>
+      this.countries.find({ where: { isActive: true }, order: { nameEn: 'ASC' } }),
+    );
   }
 
   /** Active states of active countries; optionally one country. */
   listStates(countryId?: number) {
+    return this.cache.wrap(cacheKey('locations', 'states', countryId ?? 'all'), PICKER_TTL_MS, () => this.loadStates(countryId));
+  }
+
+  private loadStates(countryId?: number) {
     const qb = this.states
       .createQueryBuilder('s')
       .innerJoin(Country, 'c', 'c.id = s.country_id AND c.is_active')
@@ -57,11 +71,15 @@ export class LocationsService {
   }
 
   listCities(stateId: number) {
-    return this.cities.find({ where: { stateId, isActive: true }, order: { nameEn: 'ASC' } });
+    return this.cache.wrap(cacheKey('locations', 'cities', stateId), PICKER_TTL_MS, () =>
+      this.cities.find({ where: { stateId, isActive: true }, order: { nameEn: 'ASC' } }),
+    );
   }
 
   listAreas(cityId: number) {
-    return this.areas.find({ where: { cityId, isActive: true }, order: { nameEn: 'ASC' } });
+    return this.cache.wrap(cacheKey('locations', 'areas', cityId), PICKER_TTL_MS, () =>
+      this.areas.find({ where: { cityId, isActive: true }, order: { nameEn: 'ASC' } }),
+    );
   }
 
   /** Area with its city and state — used when a worker picks their work area. */
@@ -162,7 +180,9 @@ export class LocationsService {
     return saved;
   }
 
-  private log(by: AdminActor, action: string, id: number, meta: object) {
+  /** Audit + tell caches (this API's and the frontend's) that the location lists changed. */
+  private async log(by: AdminActor, action: string, id: number, meta: object) {
+    await this.publicData.changed('locations');
     return this.audit.record({ adminId: by.adminId, action, targetType: action.split('.')[0], targetId: String(id), meta: { ...meta }, ip: by.ip });
   }
 }

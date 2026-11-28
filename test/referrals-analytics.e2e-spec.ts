@@ -90,7 +90,12 @@ describe('Referrals & analytics (e2e)', () => {
       await ctx.http().post(api('/me/referral')).set(w3.auth).send({ code: 'AJMER-POSTER-1' }).expect(400);
 
       const codes = await ctx.http().get(api('/admin/referral-codes')).set(analyst.auth).expect(200);
-      expect(codes.body.find((c: { code: string }) => c.code === 'AJMER-POSTER-1')).toMatchObject({ signups: 1, isActive: false });
+      expect(codes.body.total).toBeGreaterThanOrEqual(2);
+      expect(codes.body.items.find((c: { code: string }) => c.code === 'AJMER-POSTER-1')).toMatchObject({ signups: 1, isActive: false });
+      // paged: one per page
+      const page2 = await ctx.http().get(api('/admin/referral-codes?limit=1&offset=1')).set(analyst.auth).expect(200);
+      expect(page2.body).toMatchObject({ limit: 1, offset: 1, total: codes.body.total });
+      expect(page2.body.items).toHaveLength(1);
     });
 
     it('acquisition report groups signups by channel and code type, and lists top referrers', async () => {

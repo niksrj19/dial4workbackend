@@ -49,6 +49,10 @@ export const envValidationSchema = Joi.object({
   GMAIL_APP_PASSWORD: Joi.string().allow('').default(''),
 
   JOBS_ENABLED: Joi.boolean().default(true),
+
+  /** e.g. https://www.dial4work.com/api/revalidate — same REVALIDATE_SECRET as on Vercel. */
+  FRONTEND_REVALIDATE_URL: Joi.string().uri({ scheme: ['http', 'https'] }).allow('').default(''),
+  REVALIDATE_SECRET: Joi.string().min(16).allow('').default(''),
 })
   // The console OTP channel returns the code in the API response: never allow it in production.
   .custom((value, helpers) => {

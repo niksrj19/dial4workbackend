@@ -7,9 +7,10 @@ import { ANALYTICS_READERS, OPS_OR_SUPER, Role } from '../../common/auth/role.en
 import { istToday } from '../analytics/analytics.service';
 import { ApplyReferralDto, CreateReferralCodeDto, ReferralReportQueryDto } from './dto/referrals.dto';
 import { ReferralCodeType } from './entities/referral.entities';
+import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 import { ReferralsService } from './referrals.service';
 
-class ListCodesQueryDto {
+class ListCodesQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsIn(['worker', 'campaign', 'agent'])
   type?: ReferralCodeType;
@@ -48,7 +49,7 @@ export class ReferralsController {
   @Roles(...ANALYTICS_READERS)
   @Get('admin/referral-codes')
   list(@Query() q: ListCodesQueryDto) {
-    return this.referrals.listCodes(q.type);
+    return this.referrals.listCodes({ type: q.type, limit: q.limit, offset: q.offset });
   }
 
   @Roles(...OPS_OR_SUPER)

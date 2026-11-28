@@ -60,6 +60,9 @@ export async function seed(db: DataSource) {
        ('credits-20', '20 lead credits', '20 लीड क्रेडिट', 0, 90, 20, false)
      ON CONFLICT (code) DO NOTHING`,
   );
+
+  // Let a running API (and the frontend) drop cached lists.
+  await db.query(`INSERT INTO public_data_changes (tag) VALUES ('locations'), ('catalog'), ('agreements')`);
 }
 
 if (require.main === module) {

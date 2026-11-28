@@ -1,4 +1,4 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
@@ -92,6 +92,14 @@ export class DateRangeQueryDto {
   @Type(() => Number)
   @IsInt()
   skillId?: number;
+}
+
+export class DashboardQueryDto extends DateRangeQueryDto {
+  /** true = skip the 5-minute cache and run the queries now. */
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  @IsBoolean()
+  fresh?: boolean;
 }
 
 export class SearchTermsQueryDto extends DateRangeQueryDto {

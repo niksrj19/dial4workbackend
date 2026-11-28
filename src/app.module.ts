@@ -1,3 +1,5 @@
+import { CacheModule } from './common/cache/cache.module';
+import { PublicDataModule } from './modules/public-data/public-data.module';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
@@ -51,11 +53,13 @@ import { WorkersModule } from './modules/workers/workers.module';
     EventEmitterModule.forRoot(),
 
     // ---- cross-cutting
+    CacheModule,
     AuditModule,
     SettingsModule,
     NotificationsModule,
     AnalyticsModule,
     JobsModule,
+    PublicDataModule,
 
     // ---- identity
     UsersModule,

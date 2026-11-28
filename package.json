@@ -16,6 +16,8 @@
     "migration:run:prod": "typeorm -d dist/database/data-source.js migration:run",
     "seed": "ts-node src/database/seeds/run-seed.ts",
     "seed:prod": "node dist/database/seeds/run-seed.js",
+    "reference": "ts-node src/database/seeds/reference-data.ts",
+    "reference:prod": "node dist/database/seeds/reference-data.js",
     "test": "jest --config jest.config.js --runInBand",
     "test:unit": "jest --config jest.config.js --selectProjects unit",
     "test:e2e": "jest --config jest.config.js --selectProjects e2e --runInBand",
