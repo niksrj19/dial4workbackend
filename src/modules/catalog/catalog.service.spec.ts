@@ -12,6 +12,8 @@ function setup() {
     repo(() => db.skills.filter((s) => s.isActive)) as never,
     repo(() => []) as never,
     { record: jest.fn() } as never,
+    { wrap: (_k: string, _t: number, load: () => unknown) => load(), clear: jest.fn() } as never,
+    { changed: jest.fn() } as never,
   );
   const seed = () => {
     db.categories.push({ id: 1, isActive: true });

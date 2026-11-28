@@ -155,15 +155,22 @@ export class ReferralsService {
   }
 
   /** Every campaign/agent code with its numbers. Worker codes are in the top-referrers list. */
-  async listCodes(type?: ReferralCodeType) {
-    return this.db.query(
-      `SELECT c.id, c.code, c.type, c.channel, c.label, c.is_active AS "isActive", c.created_at AS "createdAt",
-              count(r.id)::int AS signups, count(r.qualified_at)::int AS "listedWorkers"
-       FROM referral_codes c LEFT JOIN referrals r ON r.code_id = c.id
-       WHERE ($1::text IS NULL AND c.type <> 'worker') OR c.type = $1
-       GROUP BY c.id ORDER BY signups DESC, c.created_at DESC`,
-      [type ?? null],
-    );
+  /** One page of codes, most signups first. Without a type: campaign and agent codes (not every worker's). */
+  async listCodes(opts: { type?: ReferralCodeType; limit: number; offset: number }) {
+    const where = `($1::text IS NULL AND c.type <> 'worker') OR c.type = $1`;
+    const [items, [{ total }]] = await Promise.all([
+      this.db.query(
+        `SELECT c.id, c.code, c.type, c.channel, c.label, c.is_active AS "isActive", c.created_at AS "createdAt",
+                count(r.id)::int AS signups, count(r.qualified_at)::int AS "listedWorkers"
+         FROM referral_codes c LEFT JOIN referrals r ON r.code_id = c.id
+         WHERE ${where}
+         GROUP BY c.id ORDER BY signups DESC, c.created_at DESC, c.id
+         LIMIT $2 OFFSET $3`,
+        [opts.type ?? null, opts.limit, opts.offset],
+      ),
+      this.db.query(`SELECT count(*)::int AS total FROM referral_codes c WHERE ${where}`, [opts.type ?? null]),
+    ]);
+    return { items, total, limit: opts.limit, offset: opts.offset };
   }
 
   /**

@@ -175,14 +175,17 @@ export class ReviewsService {
   // ---- moderation
 
   async listReports(status: 'open' | 'kept' | 'hidden', limit: number, offset: number) {
-    const items = await this.db.query(
-      `SELECT rr.id, rr.reason, rr.status, rr.created_at AS "createdAt", rr.reported_by AS "reportedBy",
-              r.id AS "reviewId", r.stars, r.comment, r.worker_id AS "workerId", r.customer_id AS "customerId", r.status AS "reviewStatus"
-       FROM review_reports rr JOIN reviews r ON r.id = rr.review_id
-       WHERE rr.status = $1 ORDER BY rr.created_at ASC LIMIT $2 OFFSET $3`,
-      [status, limit, offset],
-    );
-    return { items, limit, offset };
+    const [items, [{ total }]] = await Promise.all([
+      this.db.query(
+        `SELECT rr.id, rr.reason, rr.status, rr.created_at AS "createdAt", rr.reported_by AS "reportedBy",
+                r.id AS "reviewId", r.stars, r.comment, r.worker_id AS "workerId", r.customer_id AS "customerId", r.status AS "reviewStatus"
+         FROM review_reports rr JOIN reviews r ON r.id = rr.review_id
+         WHERE rr.status = $1 ORDER BY rr.created_at ASC LIMIT $2 OFFSET $3`,
+        [status, limit, offset],
+      ),
+      this.db.query(`SELECT count(*)::int AS total FROM review_reports WHERE status = $1`, [status]),
+    ]);
+    return { items, total, limit, offset };
   }
 
   async resolveReport(reportId: string, action: 'keep' | 'hide', adminId: string, ip?: string) {

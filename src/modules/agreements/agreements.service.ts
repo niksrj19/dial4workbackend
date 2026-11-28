@@ -6,6 +6,7 @@ import { DomainEvents, WorkerChanged } from '../../common/events/domain-events';
 import { AppError } from '../../common/errors/app-error';
 import { sha256 } from '../../common/util/crypto';
 import { AnalyticsService } from '../analytics/analytics.service';
+import { PublicDataService } from '../public-data/public-data.service';
 import { AuditService } from '../audit/audit.service';
 import { ConsentItemDto, CONSENT_PURPOSES, PublishAgreementDto } from './dto/agreements.dto';
 import { Agreement, AgreementAcceptance, AgreementType, Consent, ConsentPurpose } from './entities/agreement.entities';
@@ -21,6 +22,7 @@ export class AgreementsService {
     private readonly events: EventEmitter2,
     private readonly analytics: AnalyticsService,
     private readonly audit: AuditService,
+    private readonly publicData: PublicDataService,
   ) {}
 
   async getCurrent(type: AgreementType, lang: 'hi' | 'en') {
@@ -36,10 +38,13 @@ export class AgreementsService {
     const saved = await this.db.transaction(async (em) => {
       const repo = em.getRepository(Agreement);
       await repo.update({ type: dto.type, language: dto.language, isCurrent: true }, { isCurrent: false });
-      return repo.save(
+      const row = await repo.save(
         repo.create({ ...dto, contentHash: sha256(dto.content), isCurrent: true, publishedBy: adminId }),
       );
+      await this.publicData.changed('agreements', em); // committed together with the new text
+      return row;
     });
+    await this.publicData.drain();
     await this.audit.record({ adminId, action: 'agreement.publish', targetType: 'agreement', targetId: saved.id, meta: { type: dto.type, version: dto.version, language: dto.language } });
     return saved;
   }

@@ -4,9 +4,10 @@ import { Throttle } from '@nestjs/throttler';
 import { AuthUser } from '../../common/auth/auth-user';
 import { CurrentUser, OptionalAuth, Roles } from '../../common/auth/decorators';
 import { ANALYTICS_READERS, Role } from '../../common/auth/role.enum';
+import { AnalyticsDashboardService } from './analytics-dashboard.service';
 import { AnalyticsInsightsService } from './analytics-insights.service';
 import { AnalyticsService } from './analytics.service';
-import { DateRangeQueryDto, RollupDto, SearchTermsQueryDto, TopWorkersQueryDto, TrackEventsDto } from './dto/analytics.dto';
+import { DashboardQueryDto, DateRangeQueryDto, RollupDto, SearchTermsQueryDto, TopWorkersQueryDto, TrackEventsDto } from './dto/analytics.dto';
 
 @ApiTags('Analytics')
 @Controller()
@@ -14,6 +15,7 @@ export class AnalyticsController {
   constructor(
     private readonly analytics: AnalyticsService,
     private readonly insights: AnalyticsInsightsService,
+    private readonly dashboards: AnalyticsDashboardService,
   ) {}
 
   /** App sends batched screen/tap events. Works logged in or out. */
@@ -54,6 +56,20 @@ export class AnalyticsController {
   }
 
   // ---------------------------------------------------------------- dashboard insights
+
+  /**
+   * The whole admin dashboard in one call (summary, trend, skills, top workers, cities, areas,
+   * demand gaps, zero-result terms, peak hours, funnel). Cached 5 minutes per filter;
+   * fresh=true reloads. Full worker phone numbers for ops and super admins only.
+   */
+  @ApiBearerAuth()
+  @Roles(...ANALYTICS_READERS)
+  @Get('admin/analytics/dashboard')
+  dashboard(@Query() q: DashboardQueryDto, @CurrentUser() user: AuthUser) {
+    const showPhone = user.roles.some((r) => r === Role.OpsAdmin || r === Role.SuperAdmin);
+    const { fresh, ...range } = q;
+    return this.dashboards.dashboard({ from: range.from, to: range.to, cityId: range.cityId }, { showPhone, fresh });
+  }
 
   /** Headline numbers vs the previous period of the same length, plus worker supply health. */
   @ApiBearerAuth()
@@ -113,7 +129,9 @@ export class AnalyticsController {
   @Roles(Role.SuperAdmin)
   @Post('admin/analytics/rollup')
   @HttpCode(200)
-  rollup(@Body() dto: RollupDto) {
-    return this.analytics.rollupDay(dto.date);
+  async rollup(@Body() dto: RollupDto) {
+    const result = await this.analytics.rollupDay(dto.date);
+    this.dashboards.clear();
+    return result;
   }
 }

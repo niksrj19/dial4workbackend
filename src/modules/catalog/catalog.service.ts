@@ -2,7 +2,9 @@ import { HttpStatus, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { AppError } from '../../common/errors/app-error';
+import { CacheService } from '../../common/cache/cache.service';
 import { AuditService } from '../audit/audit.service';
+import { cacheKey, PublicDataService } from '../public-data/public-data.service';
 import type { AdminActor } from '../../common/auth/admin-actor';
 import { AddSynonymDto, CreateCategoryDto, CreateSkillDto, UpdateCategoryDto, UpdateSkillDto } from './dto/catalog.dto';
 import { Category, Skill, SkillSynonym } from './entities/catalog.entities';
@@ -34,6 +36,8 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
     @InjectRepository(Skill) private readonly skills: Repository<Skill>,
     @InjectRepository(SkillSynonym) private readonly synonyms: Repository<SkillSynonym>,
     private readonly audit: AuditService,
+    private readonly cache: CacheService,
+    private readonly publicData: PublicDataService,
   ) {}
 
   async onModuleInit() {
@@ -70,7 +74,10 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
 
   async listCategoriesWithSkills() {
     await this.ensureLoaded();
-    const cats = await this.categories.find({ where: { isActive: true }, order: { sortOrder: 'ASC', id: 'ASC' } });
+    // Categories are cached (cleared on every admin change); skills come from the in-memory index.
+    const cats = await this.cache.wrap(cacheKey('catalog', 'categories'), 6 * 60 * 60_000, () =>
+      this.categories.find({ where: { isActive: true }, order: { sortOrder: 'ASC', id: 'ASC' } }),
+    );
     const skills = [...this.skillsById.values()];
     return cats.map((c) => ({ ...c, skills: skills.filter((s) => s.categoryId === c.id) }));
   }
@@ -158,7 +165,9 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
     return this.synonyms.find({ where: { skillId } });
   }
 
-  private log(by: AdminActor, action: string, id: number, meta: object) {
+  /** Audit + tell caches (this API's and the frontend's) that the catalog changed. */
+  private async log(by: AdminActor, action: string, id: number, meta: object) {
+    await this.publicData.changed('catalog');
     return this.audit.record({ adminId: by.adminId, action, targetType: action.split('.')[0], targetId: String(id), meta: { ...meta }, ip: by.ip });
   }
 
