@@ -22,7 +22,7 @@ export interface LeadUpdated {
 
 export interface WorkerChanged {
   workerId: string;
-  reason: 'profile' | 'skills' | 'availability' | 'agreement' | 'consent' | 'status' | 'rating';
+  reason: 'profile' | 'skills' | 'availability' | 'agreement' | 'consent' | 'status' | 'rating' | 'phone';
 }
 
 export interface ReviewChanged {

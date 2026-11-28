@@ -59,6 +59,9 @@ export const ERROR_MESSAGES = {
   REFERRAL_WINDOW_CLOSED: { en: 'Referral codes can only be added in the first 7 days', hi: 'रेफ़रल कोड केवल पहले 7 दिनों में जोड़ा जा सकता है' },
   CANNOT_REFER_SELF: { en: 'You cannot use your own code', hi: 'आप अपना ही कोड नहीं डाल सकते' },
   CODE_TAKEN: { en: 'This code already exists', hi: 'यह कोड पहले से मौजूद है' },
+  ALREADY_EXISTS: { en: 'This already exists — use a different name or code', hi: 'यह पहले से मौजूद है — दूसरा नाम या कोड डालें' },
+  PHONE_VERIFICATION_OFF: { en: 'Phone verification is not in use right now', hi: 'मोबाइल सत्यापन अभी बंद है' },
+  PHONE_VERIFICATION_REQUIRED: { en: 'Verify your number with the code we send you', hi: 'भेजे गए कोड से अपना नंबर सत्यापित करें' },
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_MESSAGES;

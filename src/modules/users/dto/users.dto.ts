@@ -19,6 +19,15 @@ export class UpdateMeDto {
   @IsEmail()
   @MaxLength(254)
   email?: string;
+
+  /**
+   * Own mobile number (10 digits or +91…). Only accepted while phone verification is off —
+   * when it is on, a number is added through the WhatsApp OTP flow instead.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  phone?: string;
 }
 
 export class ChooseRoleDto {
@@ -33,6 +42,8 @@ export interface MeView {
   name: string | null;
   phone: string | null;
   phoneVerified: boolean;
+  /** false while phone verification is switched off: the app asks for the number without an OTP. */
+  phoneVerificationRequired: boolean;
   email: string | null;
   photoUrl: string | null;
   roles: Role[];

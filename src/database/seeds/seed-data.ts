@@ -2,6 +2,8 @@
  * Starter data. Area coordinates are approximate locality centres — good enough for
  * "distance from area" sorting; refine them from the admin panel later.
  */
+export const COUNTRY = { code: 'IN', nameEn: 'India', nameHi: 'भारत' };
+
 export const STATES = [
   { code: 'RJ', nameEn: 'Rajasthan', nameHi: 'राजस्थान' },
   { code: 'DL', nameEn: 'Delhi', nameHi: 'दिल्ली' },

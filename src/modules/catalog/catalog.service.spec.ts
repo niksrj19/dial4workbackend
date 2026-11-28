@@ -11,6 +11,7 @@ function setup() {
     repo(() => db.categories) as never,
     repo(() => db.skills.filter((s) => s.isActive)) as never,
     repo(() => []) as never,
+    { record: jest.fn() } as never,
   );
   const seed = () => {
     db.categories.push({ id: 1, isActive: true });

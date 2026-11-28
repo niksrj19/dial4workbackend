@@ -109,7 +109,8 @@ export class WorkersService {
     profile = profile ?? (await this.findProfile(userId));
     skillIds = skillIds ?? (await this.skillIdsOf(userId));
     return {
-      phoneVerified: !!user.phoneVerifiedAt && !!user.phone,
+      // Verified number — or just a number while phone verification is switched off.
+      phoneVerified: this.users.hasUsablePhone(user),
       hasName: !!user.name,
       hasSkills: skillIds.length > 0,
       hasArea: !!profile?.areaId,

@@ -1,12 +1,12 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { CatalogController } from './catalog.controller';
+import { AdminCatalogController, CatalogController } from './catalog.controller';
 import { CatalogService } from './catalog.service';
 import { Category, Skill, SkillSynonym } from './entities/catalog.entities';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Category, Skill, SkillSynonym])],
-  controllers: [CatalogController],
+  controllers: [CatalogController, AdminCatalogController],
   providers: [CatalogService],
   exports: [CatalogService],
 })
