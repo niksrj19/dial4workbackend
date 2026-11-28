@@ -18,6 +18,11 @@ export class AppError extends Error {
   static notFound(details?: Record<string, unknown>) {
     return new AppError('NOT_FOUND', HttpStatus.NOT_FOUND, details);
   }
+  /** Turns a Postgres unique-constraint error into ALREADY_EXISTS (409); rethrows anything else. */
+  static fromUniqueViolation(err: unknown, details?: Record<string, unknown>): never {
+    if ((err as { code?: string })?.code === '23505') throw new AppError('ALREADY_EXISTS', HttpStatus.CONFLICT, details);
+    throw err;
+  }
   static forbidden(details?: Record<string, unknown>) {
     return new AppError('FORBIDDEN', HttpStatus.FORBIDDEN, details);
   }

@@ -2,7 +2,9 @@ import { HttpStatus, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { AppError } from '../../common/errors/app-error';
-import { AddSynonymDto, CreateCategoryDto, CreateSkillDto, UpdateCategoryDto } from './dto/catalog.dto';
+import { AuditService } from '../audit/audit.service';
+import type { AdminActor } from '../../common/auth/admin-actor';
+import { AddSynonymDto, CreateCategoryDto, CreateSkillDto, UpdateCategoryDto, UpdateSkillDto } from './dto/catalog.dto';
 import { Category, Skill, SkillSynonym } from './entities/catalog.entities';
 import { SkillMatcher } from './skill-matcher';
 
@@ -31,6 +33,7 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
     @InjectRepository(Category) private readonly categories: Repository<Category>,
     @InjectRepository(Skill) private readonly skills: Repository<Skill>,
     @InjectRepository(SkillSynonym) private readonly synonyms: Repository<SkillSynonym>,
+    private readonly audit: AuditService,
   ) {}
 
   async onModuleInit() {
@@ -90,25 +93,59 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
     return found as Skill[];
   }
 
-  async createCategory(dto: CreateCategoryDto) {
-    return this.categories.save(this.categories.create(dto));
+  /** Admin portal: every category (active or not) with every skill and its search words. */
+  async adminCategories() {
+    const [cats, skills, synonyms] = await Promise.all([
+      this.categories.find({ order: { sortOrder: 'ASC', id: 'ASC' } }),
+      this.skills.find({ order: { nameEn: 'ASC' } }),
+      this.synonyms.find({ order: { term: 'ASC' } }),
+    ]);
+    return cats.map((c) => ({
+      ...c,
+      skills: skills
+        .filter((s) => s.categoryId === c.id)
+        .map((s) => ({ ...s, synonyms: synonyms.filter((x) => x.skillId === s.id).map((x) => x.term) })),
+    }));
   }
 
-  async updateCategory(id: number, dto: UpdateCategoryDto) {
+  async createCategory(dto: CreateCategoryDto, by: AdminActor) {
+    const row = await this.categories.save(this.categories.create(dto)).catch((e) => AppError.fromUniqueViolation(e, { field: 'slug' }));
+    await this.log(by, 'category.create', row.id, dto);
+    return row;
+  }
+
+  async updateCategory(id: number, dto: UpdateCategoryDto, by: AdminActor) {
     const cat = await this.categories.findOne({ where: { id } });
     if (!cat) throw AppError.notFound({ entity: 'category' });
     Object.assign(cat, dto);
-    return this.categories.save(cat);
+    const saved = await this.categories.save(cat);
+    await this.log(by, 'category.update', id, dto);
+    return saved;
   }
 
-  async createSkill(dto: CreateSkillDto) {
+  async createSkill(dto: CreateSkillDto, by: AdminActor) {
     if (!(await this.categories.exist({ where: { id: dto.categoryId } }))) throw AppError.notFound({ entity: 'category' });
-    const skill = await this.skills.save(this.skills.create(dto));
+    const skill = await this.skills.save(this.skills.create(dto)).catch((e) => AppError.fromUniqueViolation(e, { field: 'slug' }));
     await this.reload();
+    await this.log(by, 'skill.create', skill.id, dto);
     return skill;
   }
 
-  async addSynonym(skillId: number, dto: AddSynonymDto) {
+  /** Rename, move to another category, or switch off. Workers keep the skill; search stops showing it. */
+  async updateSkill(id: number, dto: UpdateSkillDto, by: AdminActor) {
+    const skill = await this.skills.findOne({ where: { id } });
+    if (!skill) throw AppError.notFound({ entity: 'skill' });
+    if (dto.categoryId !== undefined && !(await this.categories.exist({ where: { id: dto.categoryId } }))) {
+      throw AppError.notFound({ entity: 'category' });
+    }
+    Object.assign(skill, dto);
+    const saved = await this.skills.save(skill);
+    await this.reload();
+    await this.log(by, 'skill.update', id, dto);
+    return saved;
+  }
+
+  async addSynonym(skillId: number, dto: AddSynonymDto, by: AdminActor) {
     if (!(await this.skills.exist({ where: { id: skillId } }))) throw AppError.notFound({ entity: 'skill' });
     await this.synonyms
       .createQueryBuilder()
@@ -117,7 +154,12 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
       .orIgnore()
       .execute();
     await this.reload();
+    await this.log(by, 'skill.synonym', skillId, dto);
     return this.synonyms.find({ where: { skillId } });
+  }
+
+  private log(by: AdminActor, action: string, id: number, meta: object) {
+    return this.audit.record({ adminId: by.adminId, action, targetType: action.split('.')[0], targetId: String(id), meta: { ...meta }, ip: by.ip });
   }
 
   skillsByIds(ids: number[]) {

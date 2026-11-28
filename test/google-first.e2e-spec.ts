@@ -97,6 +97,21 @@ describe('Google-first auth with one-time phone verification (e2e)', () => {
     const res = await ctx.http().post(api('/auth/link/phone/send')).set(bearer(g.tokens.accessToken)).send({ phone: nextPhone() }).expect(429);
     expect(res.body.code).toBe('PHONE_VERIFY_LIMIT');
   });
+  it('verification on: a number cannot just be typed in, and a typed (unverified) number goes to whoever proves it', async () => {
+    const a = await google('typed-a@example.com', 'Typed A');
+    const refused = await ctx.http().patch(api('/me')).set(bearer(a.tokens.accessToken)).send({ phone: nextPhone() }).expect(403);
+    expect(refused.body.code).toBe('PHONE_VERIFICATION_REQUIRED');
+
+    // A number someone typed in while verification was off (never proven)
+    const phone = nextPhone();
+    await ctx.db.query(`UPDATE users SET phone = $2, phone_verified_at = NULL WHERE id = $1`, [a.user.id, `+91${phone}`]);
+    const b = await google('typed-b@example.com', 'Typed B');
+    const linked = await linkPhone(b.tokens.accessToken, phone);
+    expect(linked.status).toBe(200);
+    expect(linked.body).toMatchObject({ merged: false, user: { id: b.user.id, phoneVerified: true } });
+    const [row] = await ctx.db.query(`SELECT phone FROM users WHERE id = $1`, [a.user.id]);
+    expect(row.phone).toBeNull();
+  });
 });
 
 describe('Phone login switched off (production default)', () => {
@@ -120,4 +135,5 @@ describe('Phone login switched off (production default)', () => {
     await ctx.http().post(api('/auth/otp/verify')).send({ phone: nextPhone(), code: '123456' }).expect(403);
     await ctx.http().post(api('/auth/google')).send({ idToken: 'google:sub-77:off@example.com:Off' }).expect(200);
   });
+
 });

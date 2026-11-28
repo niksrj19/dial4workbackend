@@ -1,15 +1,17 @@
 import { createHash } from 'crypto';
 import { DataSource } from 'typeorm';
 import dataSource from '../data-source';
-import { CATEGORIES, CITIES, STATES, WORKER_AGREEMENT } from './seed-data';
+import { CATEGORIES, CITIES, COUNTRY, STATES, WORKER_AGREEMENT } from './seed-data';
 
 /** Idempotent: safe to run on every deploy. Existing rows are left untouched. */
 export async function seed(db: DataSource) {
+  await db.query(`INSERT INTO countries (code, name_en, name_hi) VALUES ($1, $2, $3) ON CONFLICT (code) DO NOTHING`, [COUNTRY.code, COUNTRY.nameEn, COUNTRY.nameHi]);
+  const [{ id: countryId }] = await db.query(`SELECT id FROM countries WHERE code = $1`, [COUNTRY.code]);
   for (const s of STATES) {
-    await db.query(`INSERT INTO states (code, name_en, name_hi) VALUES ($1, $2, $3) ON CONFLICT (code) DO NOTHING`, [s.code, s.nameEn, s.nameHi]);
+    await db.query(`INSERT INTO states (country_id, code, name_en, name_hi) VALUES ($1, $2, $3, $4) ON CONFLICT (country_id, code) DO NOTHING`, [countryId, s.code, s.nameEn, s.nameHi]);
   }
   for (const c of CITIES) {
-    const [{ id: stateId }] = await db.query(`SELECT id FROM states WHERE code = $1`, [c.state]);
+    const [{ id: stateId }] = await db.query(`SELECT id FROM states WHERE country_id = $1 AND code = $2`, [countryId, c.state]);
     await db.query(`INSERT INTO cities (state_id, name_en, name_hi) VALUES ($1, $2, $3) ON CONFLICT (state_id, name_en) DO NOTHING`, [stateId, c.nameEn, c.nameHi]);
     const [{ id: cityId }] = await db.query(`SELECT id FROM cities WHERE state_id = $1 AND name_en = $2`, [stateId, c.nameEn]);
     for (const [nameEn, nameHi, lat, lng] of c.areas) {

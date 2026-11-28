@@ -62,6 +62,11 @@ export class AuthService {
     return phone;
   }
 
+  /** The WhatsApp "verify your number" flow is off unless PHONE_VERIFICATION_ENABLED=true. */
+  private assertPhoneVerification() {
+    if (!this.users.phoneVerificationEnabled) throw new AppError('PHONE_VERIFICATION_OFF', HttpStatus.NOT_FOUND);
+  }
+
   /** Phone OTP login is off unless PHONE_LOGIN_ENABLED=true (dev/testing only; refused in production). */
   private assertPhoneLogin() {
     if (!this.phoneLoginEnabled) throw new AppError('PHONE_LOGIN_DISABLED', HttpStatus.FORBIDDEN);
@@ -111,11 +116,14 @@ export class AuthService {
    * Capped per account per day so nobody can use us to send OTPs in bulk.
    */
   async sendLinkPhoneOtp(userId: string, rawPhone: string, ctx: RequestContext) {
+    this.assertPhoneVerification();
     const phone = this.phoneOrThrow(rawPhone);
     const me = await this.users.getById(userId);
     if (me.phone === phone && me.phoneVerifiedAt) throw new AppError('PHONE_ALREADY_VERIFIED', HttpStatus.CONFLICT);
     const owner = await this.users.findByPhone(phone);
-    if (owner && owner.id !== userId && !(await this.canMergeInto(userId, owner))) throw new AppError('PHONE_TAKEN', HttpStatus.CONFLICT);
+    if (owner && owner.id !== userId && owner.phoneVerifiedAt && !(await this.canMergeInto(userId, owner))) {
+      throw new AppError('PHONE_TAKEN', HttpStatus.CONFLICT);
+    }
     return this.otp.send(phone, 'link', ctx.ip, userId);
   }
 
@@ -126,11 +134,13 @@ export class AuthService {
    * for it are returned (merged = true).
    */
   async verifyLinkPhoneOtp(userId: string, rawPhone: string, code: string, ctx?: RequestContext): Promise<{ user: MeView; merged: boolean; tokens?: TokenPair }> {
+    this.assertPhoneVerification();
     const phone = this.phoneOrThrow(rawPhone);
     await this.otp.verify(phone, 'link', code, userId);
     const owner = await this.users.findByPhone(phone);
 
-    if (owner && owner.id !== userId) {
+    // Another account only typed this number in (verification was off then): the prover gets it.
+    if (owner && owner.id !== userId && owner.phoneVerifiedAt) {
       if (!(await this.canMergeInto(userId, owner))) throw new AppError('PHONE_TAKEN', HttpStatus.CONFLICT);
       const merged = await this.mergeInto(userId, owner);
       if (merged.status !== 'active') throw new AppError('ACCOUNT_SUSPENDED', HttpStatus.FORBIDDEN);

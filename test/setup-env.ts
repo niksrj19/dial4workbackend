@@ -15,6 +15,8 @@ process.env.SUPER_ADMIN_PHONES = '+919000000001';
 process.env.SUPER_ADMIN_EMAILS = 'boss@example.com';
 // Tests create many users quickly, so phone login (a dev/testing switch) is on here.
 process.env.PHONE_LOGIN_ENABLED = 'true';
+// Existing suites cover the WhatsApp verification flow; phone-verification-off.e2e-spec switches it off.
+process.env.PHONE_VERIFICATION_ENABLED = 'true';
 process.env.GOOGLE_CLIENT_ID = 'test-client-id';
 process.env.TURNSTILE_SECRET = '';
 process.env.GMAIL_USER = '';

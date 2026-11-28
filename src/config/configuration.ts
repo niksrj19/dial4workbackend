@@ -23,6 +23,11 @@ export interface AppConfig {
     superAdminEmails: string[];
     /** Phone OTP as a login method. Off by default: users sign in with Google and verify their phone once. */
     phoneLoginEnabled: boolean;
+    /**
+     * WhatsApp OTP check of a user's number (before a worker is listed / a customer's first reveal).
+     * Off for now: people type their number and it is used as is. Turn on with PHONE_VERIFICATION_ENABLED=true.
+     */
+    phoneVerificationEnabled: boolean;
     googleClientId: string;
     turnstileSecret: string;
   };
@@ -75,6 +80,7 @@ export default (): AppConfig => ({
     superAdminPhones: list(process.env.SUPER_ADMIN_PHONES),
     superAdminEmails: list(process.env.SUPER_ADMIN_EMAILS).map((e) => e.toLowerCase()),
     phoneLoginEnabled: process.env.PHONE_LOGIN_ENABLED === 'true',
+    phoneVerificationEnabled: process.env.PHONE_VERIFICATION_ENABLED === 'true',
     googleClientId: process.env.GOOGLE_CLIENT_ID ?? '',
     turnstileSecret: process.env.TURNSTILE_SECRET ?? '',
   },

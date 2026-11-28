@@ -1,9 +1,20 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import type { AdminActor } from '../../common/auth/admin-actor';
+import { AuditService } from '../audit/audit.service';
 import { AppError } from '../../common/errors/app-error';
-import { CreateAreaDto, CreateCityDto, CreateStateDto } from './dto/locations.dto';
-import { Area, City, State } from './entities/location.entities';
+import {
+  CreateAreaDto,
+  CreateCityDto,
+  CreateCountryDto,
+  CreateStateDto,
+  UpdateAreaDto,
+  UpdateCityDto,
+  UpdateCountryDto,
+  UpdateStateDto,
+} from './dto/locations.dto';
+import { Area, City, Country, GeoPoint, State } from './entities/location.entities';
 
 export interface ResolvedArea {
   area: Area;
@@ -11,25 +22,46 @@ export interface ResolvedArea {
   state: State;
 }
 
-/** States → cities → areas. Read-heavy and rarely changed, so responses are cache-friendly. */
+const point = (lat?: number, lng?: number): GeoPoint | null =>
+  lat !== undefined && lng !== undefined ? { type: 'Point', coordinates: [lng, lat] } : null;
+
+/**
+ * Countries → states → cities → areas. Public reads return active rows only (the pickers);
+ * admin reads return everything. Nothing is ever deleted — an admin switches a row off instead,
+ * so workers and old contacts that point at it stay intact.
+ */
 @Injectable()
 export class LocationsService {
   constructor(
+    @InjectRepository(Country) private readonly countries: Repository<Country>,
     @InjectRepository(State) private readonly states: Repository<State>,
     @InjectRepository(City) private readonly cities: Repository<City>,
     @InjectRepository(Area) private readonly areas: Repository<Area>,
+    private readonly audit: AuditService,
   ) {}
 
-  listStates() {
-    return this.states.find({ order: { nameEn: 'ASC' } });
+  // ------------------------------------------------------------------ public (pickers)
+  listCountries() {
+    return this.countries.find({ where: { isActive: true }, order: { nameEn: 'ASC' } });
+  }
+
+  /** Active states of active countries; optionally one country. */
+  listStates(countryId?: number) {
+    const qb = this.states
+      .createQueryBuilder('s')
+      .innerJoin(Country, 'c', 'c.id = s.country_id AND c.is_active')
+      .where('s.is_active')
+      .orderBy('s.name_en', 'ASC');
+    if (countryId) qb.andWhere('s.country_id = :countryId', { countryId });
+    return qb.getMany();
   }
 
   listCities(stateId: number) {
-    return this.cities.find({ where: { stateId }, order: { nameEn: 'ASC' } });
+    return this.cities.find({ where: { stateId, isActive: true }, order: { nameEn: 'ASC' } });
   }
 
   listAreas(cityId: number) {
-    return this.areas.find({ where: { cityId }, order: { nameEn: 'ASC' } });
+    return this.areas.find({ where: { cityId, isActive: true }, order: { nameEn: 'ASC' } });
   }
 
   /** Area with its city and state — used when a worker picks their work area. */
@@ -45,18 +77,92 @@ export class LocationsService {
     return this.cities.findOne({ where: { id: cityId } });
   }
 
-  createState(dto: CreateStateDto) {
-    return this.states.save(this.states.create({ ...dto, code: dto.code.toUpperCase() }));
+  // ------------------------------------------------------------------ admin reads (all rows)
+  adminCountries() {
+    return this.countries.find({ order: { nameEn: 'ASC' } });
   }
 
-  async createCity(dto: CreateCityDto) {
+  adminStates(countryId?: number) {
+    return this.states.find({ where: countryId ? { countryId } : {}, order: { nameEn: 'ASC' } });
+  }
+
+  adminCities(stateId: number) {
+    return this.cities.find({ where: { stateId }, order: { nameEn: 'ASC' } });
+  }
+
+  adminAreas(cityId: number) {
+    return this.areas.find({ where: { cityId }, order: { nameEn: 'ASC' } });
+  }
+
+  // ------------------------------------------------------------------ admin writes
+  async createCountry(dto: CreateCountryDto, by: AdminActor) {
+    const row = await this.countries.save(this.countries.create(dto)).catch((e) => AppError.fromUniqueViolation(e, { field: 'code' }));
+    await this.log(by, 'country.create', row.id, dto);
+    return row;
+  }
+
+  async updateCountry(id: number, dto: UpdateCountryDto, by: AdminActor) {
+    const row = await this.countries.findOne({ where: { id } });
+    if (!row) throw AppError.notFound({ entity: 'country' });
+    Object.assign(row, dto);
+    const saved = await this.countries.save(row).catch((e) => AppError.fromUniqueViolation(e));
+    await this.log(by, 'country.update', id, dto);
+    return saved;
+  }
+
+  async createState(dto: CreateStateDto, by: AdminActor) {
+    if (!(await this.countries.exist({ where: { id: dto.countryId } }))) throw AppError.notFound({ entity: 'country' });
+    const row = await this.states.save(this.states.create(dto)).catch((e) => AppError.fromUniqueViolation(e, { field: 'code_or_name' }));
+    await this.log(by, 'state.create', row.id, dto);
+    return row;
+  }
+
+  async updateState(id: number, dto: UpdateStateDto, by: AdminActor) {
+    const row = await this.states.findOne({ where: { id } });
+    if (!row) throw AppError.notFound({ entity: 'state' });
+    Object.assign(row, dto);
+    const saved = await this.states.save(row).catch((e) => AppError.fromUniqueViolation(e));
+    await this.log(by, 'state.update', id, dto);
+    return saved;
+  }
+
+  async createCity(dto: CreateCityDto, by: AdminActor) {
     if (!(await this.states.exist({ where: { id: dto.stateId } }))) throw AppError.notFound({ entity: 'state' });
-    return this.cities.save(this.cities.create(dto));
+    const row = await this.cities.save(this.cities.create(dto)).catch((e) => AppError.fromUniqueViolation(e, { field: 'nameEn' }));
+    await this.log(by, 'city.create', row.id, dto);
+    return row;
   }
 
-  async createArea(dto: CreateAreaDto) {
+  async updateCity(id: number, dto: UpdateCityDto, by: AdminActor) {
+    const row = await this.cities.findOne({ where: { id } });
+    if (!row) throw AppError.notFound({ entity: 'city' });
+    Object.assign(row, dto);
+    const saved = await this.cities.save(row).catch((e) => AppError.fromUniqueViolation(e));
+    await this.log(by, 'city.update', id, dto);
+    return saved;
+  }
+
+  async createArea(dto: CreateAreaDto, by: AdminActor) {
     if (!(await this.cities.exist({ where: { id: dto.cityId } }))) throw AppError.notFound({ entity: 'city' });
-    const location = dto.lat !== undefined && dto.lng !== undefined ? { type: 'Point' as const, coordinates: [dto.lng, dto.lat] as [number, number] } : null;
-    return this.areas.save(this.areas.create({ cityId: dto.cityId, nameEn: dto.nameEn, nameHi: dto.nameHi, location }));
+    const row = await this.areas
+      .save(this.areas.create({ cityId: dto.cityId, nameEn: dto.nameEn, nameHi: dto.nameHi, location: point(dto.lat, dto.lng) }))
+      .catch((e) => AppError.fromUniqueViolation(e, { field: 'nameEn' }));
+    await this.log(by, 'area.create', row.id, dto);
+    return row;
+  }
+
+  async updateArea(id: number, dto: UpdateAreaDto, by: AdminActor) {
+    const row = await this.areas.findOne({ where: { id } });
+    if (!row) throw AppError.notFound({ entity: 'area' });
+    const { lat, lng, ...rest } = dto;
+    Object.assign(row, rest);
+    if (lat !== undefined && lng !== undefined) row.location = point(lat, lng);
+    const saved = await this.areas.save(row).catch((e) => AppError.fromUniqueViolation(e));
+    await this.log(by, 'area.update', id, dto);
+    return saved;
+  }
+
+  private log(by: AdminActor, action: string, id: number, meta: object) {
+    return this.audit.record({ adminId: by.adminId, action, targetType: action.split('.')[0], targetId: String(id), meta: { ...meta }, ip: by.ip });
   }
 }

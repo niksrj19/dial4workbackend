@@ -56,9 +56,11 @@ export class LeadsService implements OnModuleInit {
    */
   async reveal(customerId: string, workerId: string, skillId: number, areaId?: number) {
     if (customerId === workerId) throw new AppError('CANNOT_CONTACT_SELF', HttpStatus.BAD_REQUEST);
-    // One-time WhatsApp verification: a customer proves their number before the first reveal.
-    const customer = await this.users.findById(customerId);
-    if (!customer?.phoneVerifiedAt) throw new AppError('PHONE_NOT_VERIFIED', HttpStatus.FORBIDDEN);
+    // One-time WhatsApp verification before the first reveal — only while PHONE_VERIFICATION_ENABLED.
+    if (this.users.phoneVerificationEnabled) {
+      const customer = await this.users.findById(customerId);
+      if (!customer?.phoneVerifiedAt) throw new AppError('PHONE_NOT_VERIFIED', HttpStatus.FORBIDDEN);
+    }
 
     const profile = await this.workers.findProfile(workerId);
     const worker = await this.users.findById(workerId);

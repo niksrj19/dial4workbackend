@@ -25,6 +25,8 @@ export const envValidationSchema = Joi.object({
   SUPER_ADMIN_PHONES: Joi.string().allow('').default(''),
   SUPER_ADMIN_EMAILS: Joi.string().allow('').default(''),
   PHONE_LOGIN_ENABLED: Joi.string().valid('true', 'false').default('false'),
+  /** One-time WhatsApp check of a user's number. Off until we have enough users to justify the cost. */
+  PHONE_VERIFICATION_ENABLED: Joi.string().valid('true', 'false').default('false'),
 
   OTP_CHANNEL: Joi.string().valid('console', 'whatsapp').default('console'),
   WHATSAPP_PHONE_NUMBER_ID: Joi.string().allow('').default(''),

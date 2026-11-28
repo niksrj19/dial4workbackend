@@ -1,8 +1,13 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { Role, SELF_SERVICE_ROLES, STAFF_ROLES } from '../../common/auth/role.enum';
 import { AppError } from '../../common/errors/app-error';
+import { DomainEvents, WorkerChanged } from '../../common/events/domain-events';
+import { normalizeIndianPhone } from '../../common/util/phone';
+import type { AppConfig } from '../../config/configuration';
 import { MeView, UpdateMeDto } from './dto/users.dto';
 import { UserDevice } from './entities/user-device.entity';
 import { User } from './entities/user.entity';
@@ -13,7 +18,19 @@ export class UsersService {
   constructor(
     @InjectRepository(User) private readonly users: Repository<User>,
     @InjectRepository(UserDevice) private readonly devices: Repository<UserDevice>,
-  ) {}
+    config: ConfigService<AppConfig, true>,
+    private readonly events: EventEmitter2,
+  ) {
+    this.phoneVerificationEnabled = config.get('auth.phoneVerificationEnabled', { infer: true });
+  }
+
+  /** PHONE_VERIFICATION_ENABLED. When false, nobody is asked for a WhatsApp code. */
+  readonly phoneVerificationEnabled: boolean;
+
+  /** A usable contact number: verified, or simply present while verification is switched off. */
+  hasUsablePhone(user: Pick<User, 'phone' | 'phoneVerifiedAt'>): boolean {
+    return !!user.phone && (!this.phoneVerificationEnabled || !!user.phoneVerifiedAt);
+  }
 
   findById(id: string) {
     return this.users.findOne({ where: { id } });
@@ -47,14 +64,23 @@ export class UsersService {
     return this.users.save(this.users.create({ email: email.toLowerCase(), name, photoUrl, roles: [] }));
   }
 
-  /** Attach a verified phone to an existing account (e.g. a Google user becoming a worker). */
+  /**
+   * Attach a verified phone to an existing account (e.g. a Google user becoming a worker).
+   * A number someone else only *typed in* (never verified) goes to the person who proves it.
+   */
   async attachVerifiedPhone(userId: string, phone: string): Promise<User> {
     const owner = await this.findByPhone(phone);
-    if (owner && owner.id !== userId) throw new AppError('PHONE_TAKEN', HttpStatus.CONFLICT);
+    if (owner && owner.id !== userId) {
+      if (owner.phoneVerifiedAt) throw new AppError('PHONE_TAKEN', HttpStatus.CONFLICT);
+      await this.users.update({ id: owner.id }, { phone: null });
+      await this.phoneChanged(owner);
+    }
     const user = await this.getById(userId);
     user.phone = phone;
     user.phoneVerifiedAt = new Date();
-    return this.users.save(user);
+    const saved = await this.users.save(user);
+    await this.phoneChanged(saved);
+    return saved;
   }
 
   async updateMe(userId: string, dto: UpdateMeDto): Promise<User> {
@@ -69,7 +95,32 @@ export class UsersService {
       }
       user.email = email;
     }
-    return this.users.save(user);
+    const phoneBefore = user.phone;
+    if (dto.phone !== undefined) await this.setTypedPhone(user, dto.phone);
+    const saved = await this.users.save(user);
+    if (saved.phone !== phoneBefore) await this.phoneChanged(saved);
+    return saved;
+  }
+
+  /**
+   * Number typed in by the person, no OTP (only while verification is off). It is not marked
+   * verified, so when verification is switched on these people are asked to confirm it once.
+   */
+  private async setTypedPhone(user: User, raw: string) {
+    if (this.phoneVerificationEnabled) throw new AppError('PHONE_VERIFICATION_REQUIRED', HttpStatus.FORBIDDEN);
+    const phone = normalizeIndianPhone(raw);
+    if (!phone) throw new AppError('INVALID_PHONE', HttpStatus.BAD_REQUEST);
+    if (phone === user.phone) return;
+    const owner = await this.findByPhone(phone);
+    if (owner && owner.id !== user.id) throw new AppError('PHONE_TAKEN', HttpStatus.CONFLICT);
+    user.phone = phone;
+    user.phoneVerifiedAt = null;
+  }
+
+  /** A worker's number decides whether they can be listed and contacted: re-check their listing. */
+  private async phoneChanged(user: User) {
+    if (!user.roles.includes(Role.Worker)) return;
+    await this.events.emitAsync(DomainEvents.WorkerChanged, { workerId: user.id, reason: 'phone' } satisfies WorkerChanged);
   }
 
   /** customer / worker only — staff roles can never be self-assigned. */
@@ -78,7 +129,7 @@ export class UsersService {
       throw new AppError('ROLE_NOT_ALLOWED', HttpStatus.FORBIDDEN);
     }
     const user = await this.getById(userId);
-    if (role === Role.Worker && !user.phoneVerifiedAt) {
+    if (role === Role.Worker && this.phoneVerificationEnabled && !user.phoneVerifiedAt) {
       // Workers' numbers are shown to customers, so the number must be proven first.
       throw new AppError('PHONE_NOT_VERIFIED', HttpStatus.FORBIDDEN);
     }
@@ -142,6 +193,7 @@ export class UsersService {
       name: user.name,
       phone: user.phone,
       phoneVerified: !!user.phoneVerifiedAt,
+      phoneVerificationRequired: this.phoneVerificationEnabled,
       email: user.email,
       photoUrl: user.photoUrl,
       roles: user.roles,

@@ -1,54 +1,68 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { Public, Roles } from '../../common/auth/decorators';
+import { Request } from 'express';
+import { adminActor as actor } from '../../common/auth/admin-actor';
+import { AuthUser } from '../../common/auth/auth-user';
+import { CurrentUser, Public, Roles } from '../../common/auth/decorators';
 import { OPS_OR_SUPER } from '../../common/auth/role.enum';
 import { CatalogService } from './catalog.service';
-import { AddSynonymDto, CreateCategoryDto, CreateSkillDto, SuggestQueryDto, UpdateCategoryDto } from './dto/catalog.dto';
+import { AddSynonymDto, CreateCategoryDto, CreateSkillDto, SuggestQueryDto, UpdateCategoryDto, UpdateSkillDto } from './dto/catalog.dto';
 
 @ApiTags('Catalog')
+@Public()
 @Controller()
 export class CatalogController {
   constructor(private readonly catalog: CatalogService) {}
 
-  /** Category tiles with their skills, both languages. */
-  @Public()
+  /** Category tiles with their skills, both languages. Active only. */
   @Get('categories')
   categories() {
     return this.catalog.listCategoriesWithSkills();
   }
 
   /** Search-box suggestions: "nal" → नल / Plumber. */
-  @Public()
   @Get('skills/suggest')
   suggest(@Query() q: SuggestQueryDto) {
     return this.catalog.suggest(q.q);
   }
+}
 
-  @ApiBearerAuth()
-  @Roles(...OPS_OR_SUPER)
-  @Post('admin/categories')
-  createCategory(@Body() dto: CreateCategoryDto) {
-    return this.catalog.createCategory(dto);
+/** Admin portal: categories, skills and their search words. Ops admin / super admin only. */
+@ApiTags('Admin · Catalog')
+@ApiBearerAuth()
+@Roles(...OPS_OR_SUPER)
+@Controller('admin')
+export class AdminCatalogController {
+  constructor(private readonly catalog: CatalogService) {}
+
+  /** Every category (including switched-off ones) with every skill and synonym. */
+  @Get('categories')
+  categories() {
+    return this.catalog.adminCategories();
   }
 
-  @ApiBearerAuth()
-  @Roles(...OPS_OR_SUPER)
-  @Patch('admin/categories/:id')
-  updateCategory(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateCategoryDto) {
-    return this.catalog.updateCategory(id, dto);
+  @Post('categories')
+  createCategory(@Body() dto: CreateCategoryDto, @CurrentUser() me: AuthUser, @Req() req: Request) {
+    return this.catalog.createCategory(dto, actor(me, req));
   }
 
-  @ApiBearerAuth()
-  @Roles(...OPS_OR_SUPER)
-  @Post('admin/skills')
-  createSkill(@Body() dto: CreateSkillDto) {
-    return this.catalog.createSkill(dto);
+  @Patch('categories/:id')
+  updateCategory(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateCategoryDto, @CurrentUser() me: AuthUser, @Req() req: Request) {
+    return this.catalog.updateCategory(id, dto, actor(me, req));
   }
 
-  @ApiBearerAuth()
-  @Roles(...OPS_OR_SUPER)
-  @Post('admin/skills/:id/synonyms')
-  addSynonym(@Param('id', ParseIntPipe) id: number, @Body() dto: AddSynonymDto) {
-    return this.catalog.addSynonym(id, dto);
+  @Post('skills')
+  createSkill(@Body() dto: CreateSkillDto, @CurrentUser() me: AuthUser, @Req() req: Request) {
+    return this.catalog.createSkill(dto, actor(me, req));
+  }
+
+  @Patch('skills/:id')
+  updateSkill(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateSkillDto, @CurrentUser() me: AuthUser, @Req() req: Request) {
+    return this.catalog.updateSkill(id, dto, actor(me, req));
+  }
+
+  @Post('skills/:id/synonyms')
+  addSynonym(@Param('id', ParseIntPipe) id: number, @Body() dto: AddSynonymDto, @CurrentUser() me: AuthUser, @Req() req: Request) {
+    return this.catalog.addSynonym(id, dto, actor(me, req));
   }
 }
