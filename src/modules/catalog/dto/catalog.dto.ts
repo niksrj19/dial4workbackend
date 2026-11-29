@@ -1,4 +1,4 @@
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsInt, IsOptional, IsString, Length, Matches, MaxLength } from 'class-validator';
 
 export class CreateCategoryDto {
@@ -102,4 +102,12 @@ export class SuggestQueryDto {
   @IsString()
   @Length(1, 60)
   q: string;
+}
+
+export class TopSkillsQueryDto {
+  /** City to rank for; without it, across all cities. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  cityId?: number;
 }

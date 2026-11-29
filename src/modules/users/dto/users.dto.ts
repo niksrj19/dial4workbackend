@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { IsEmail, IsIn, IsOptional, IsString, Length, MaxLength, ValidateIf } from 'class-validator';
+import { IsEmail, IsIn, IsInt, IsOptional, IsString, Length, MaxLength, ValidateIf } from 'class-validator';
 import { Role } from '../../../common/auth/role.enum';
 
 export class UpdateMeDto {
@@ -28,6 +28,12 @@ export class UpdateMeDto {
   @IsString()
   @MaxLength(20)
   phone?: string;
+
+  /** City to search in. Send null to clear. The state is taken from the city. */
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsInt()
+  cityId?: number | null;
 }
 
 export class ChooseRoleDto {
@@ -44,6 +50,11 @@ export interface MeView {
   phoneVerified: boolean;
   /** false while phone verification is switched off: the app asks for the number without an OTP. */
   phoneVerificationRequired: boolean;
+  /** true = the email came from Google sign-in and cannot be changed in the app. */
+  emailVerified: boolean;
+  /** Where the person searches; null until they choose. */
+  stateId: number | null;
+  cityId: number | null;
   email: string | null;
   photoUrl: string | null;
   roles: Role[];

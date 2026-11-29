@@ -61,7 +61,21 @@ export class UsersService {
   }
 
   createWithEmail(email: string, name: string | null, photoUrl: string | null) {
-    return this.users.save(this.users.create({ email: email.toLowerCase(), name, photoUrl, roles: [] }));
+    return this.users.save(this.users.create({ email: email.toLowerCase(), emailVerifiedAt: new Date(), name, photoUrl, roles: [] }));
+  }
+
+  /**
+   * After Google sign-in: the account's email is the (verified) Google one. If someone else's
+   * account already uses that address, it is left as it is.
+   */
+  async useGoogleEmail(user: User, email: string): Promise<User> {
+    const lower = email.toLowerCase();
+    if (user.email === lower && user.emailVerifiedAt) return user;
+    const owner = await this.findByEmail(lower);
+    if (owner && owner.id !== user.id) return user;
+    user.email = lower;
+    user.emailVerifiedAt = new Date();
+    return this.users.save(user);
   }
 
   /**
@@ -89,12 +103,15 @@ export class UsersService {
     if (dto.preferredLanguage !== undefined) user.preferredLanguage = dto.preferredLanguage;
     if (dto.email !== undefined) {
       const email = dto.email.trim().toLowerCase() || null;
+      // A Google account's email is its identity: it stays as Google gave it.
+      if (user.emailVerifiedAt && email !== user.email) throw new AppError('EMAIL_FROM_GOOGLE', HttpStatus.FORBIDDEN);
       if (email && email !== user.email) {
         const owner = await this.findByEmail(email);
         if (owner && owner.id !== userId) throw new AppError('EMAIL_TAKEN', HttpStatus.CONFLICT);
       }
       user.email = email;
     }
+    if (dto.cityId !== undefined) await this.setCity(user, dto.cityId);
     const phoneBefore = user.phone;
     if (dto.phone !== undefined) await this.setTypedPhone(user, dto.phone);
     const saved = await this.users.save(user);
@@ -115,6 +132,19 @@ export class UsersService {
     if (owner && owner.id !== user.id) throw new AppError('PHONE_TAKEN', HttpStatus.CONFLICT);
     user.phone = phone;
     user.phoneVerifiedAt = null;
+  }
+
+  /** Search city (and its state). Only active cities can be chosen. */
+  private async setCity(user: User, cityId: number | null) {
+    if (cityId === null) {
+      user.cityId = null;
+      user.stateId = null;
+      return;
+    }
+    const [city] = await this.users.query(`SELECT id, state_id AS "stateId" FROM cities WHERE id = $1 AND is_active`, [cityId]);
+    if (!city) throw new AppError('UNKNOWN_CITY', HttpStatus.BAD_REQUEST);
+    user.cityId = city.id;
+    user.stateId = city.stateId;
   }
 
   /** A worker's number decides whether they can be listed and contacted: re-check their listing. */
@@ -194,6 +224,9 @@ export class UsersService {
       phone: user.phone,
       phoneVerified: !!user.phoneVerifiedAt,
       phoneVerificationRequired: this.phoneVerificationEnabled,
+      emailVerified: !!user.emailVerifiedAt,
+      stateId: user.stateId,
+      cityId: user.cityId,
       email: user.email,
       photoUrl: user.photoUrl,
       roles: user.roles,
