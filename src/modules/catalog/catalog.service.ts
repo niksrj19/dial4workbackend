@@ -13,6 +13,21 @@ import { SkillMatcher } from './skill-matcher';
 /** How often the in-memory copy is refreshed from the database. */
 export const CATALOG_REFRESH_MS = 60_000;
 
+/** Home page "top 10" per city: recomputed at most once a day. */
+export const TOP_SKILLS_TTL_MS = 24 * 60 * 60_000;
+
+export interface TopSkill {
+  skillId: number;
+  nameEn: string;
+  nameHi: string;
+  categoryId: number;
+  categoryEn: string;
+  categoryHi: string;
+  icon: string | null;
+  /** Listed workers with this skill in the city. */
+  workers: number;
+}
+
 /**
  * Categories, skills and synonyms (Hindi + English). Small, so kept warm in memory.
  *
@@ -98,6 +113,39 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
     const found = ids.map((id) => this.skillsById.get(id));
     if (found.some((s) => !s)) throw new AppError('UNKNOWN_SKILL', HttpStatus.BAD_REQUEST);
     return found as Skill[];
+  }
+
+  /**
+   * The 10 kinds of work people in a city want most (home page tiles). Ranked over the last 90
+   * days by hires, then number reveals, then searches in that city; ties (and a new city with
+   * little data) go to the skills with the most workers there, then the catalog order.
+   * Cached 24 h per city: the same answer for everyone in that city; cleared on catalog changes.
+   */
+  topSkills(cityId?: number, limit = 10): Promise<TopSkill[]> {
+    return this.cache.wrap(cacheKey('catalog', 'top', cityId ?? 'all', limit), TOP_SKILLS_TTL_MS, () =>
+      this.skills.query(
+        `SELECT s.id AS "skillId", s.name_en AS "nameEn", s.name_hi AS "nameHi",
+                c.id AS "categoryId", c.name_en AS "categoryEn", c.name_hi AS "categoryHi", c.icon,
+                COALESCE(sup.workers, 0)::int AS workers
+         FROM skills s
+         JOIN categories c ON c.id = s.category_id AND c.is_active
+         LEFT JOIN (
+           SELECT skill_id, sum(hires) AS hires, sum(reveals) AS reveals, sum(searches) AS searches
+           FROM daily_metrics
+           WHERE date >= (now() AT TIME ZONE 'Asia/Kolkata')::date - 90 AND ($1::int IS NULL OR city_id = $1) AND skill_id <> 0
+           GROUP BY skill_id
+         ) m ON m.skill_id = s.id
+         LEFT JOIN (
+           SELECT skill_id, count(DISTINCT worker_id) AS workers
+           FROM worker_search WHERE ($1::int IS NULL OR city_id = $1) GROUP BY skill_id
+         ) sup ON sup.skill_id = s.id
+         WHERE s.is_active
+         ORDER BY COALESCE(m.hires, 0) * 5 + COALESCE(m.reveals, 0) * 3 + COALESCE(m.searches, 0) DESC,
+                  COALESCE(sup.workers, 0) DESC, c.sort_order, s.id
+         LIMIT $2`,
+        [cityId ?? null, limit],
+      ),
+    );
   }
 
   /** Admin portal: every category (active or not) with every skill and its search words. */

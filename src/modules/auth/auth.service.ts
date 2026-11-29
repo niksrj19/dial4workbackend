@@ -108,6 +108,7 @@ export class AuthService {
       isNewUser = true;
     }
     await this.upsertIdentity(user.id, 'google', profile.sub);
+    user = await this.users.useGoogleEmail(user, profile.email);
     return this.finishLogin(user, isNewUser, ctx, 'google');
   }
 

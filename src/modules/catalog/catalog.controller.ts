@@ -6,7 +6,7 @@ import { AuthUser } from '../../common/auth/auth-user';
 import { CurrentUser, Public, Roles } from '../../common/auth/decorators';
 import { OPS_OR_SUPER } from '../../common/auth/role.enum';
 import { CatalogService } from './catalog.service';
-import { AddSynonymDto, CreateCategoryDto, CreateSkillDto, SuggestQueryDto, UpdateCategoryDto, UpdateSkillDto } from './dto/catalog.dto';
+import { AddSynonymDto, CreateCategoryDto, CreateSkillDto, SuggestQueryDto, TopSkillsQueryDto, UpdateCategoryDto, UpdateSkillDto } from './dto/catalog.dto';
 
 @ApiTags('Catalog')
 @Public()
@@ -18,6 +18,12 @@ export class CatalogController {
   @Get('categories')
   categories() {
     return this.catalog.listCategoriesWithSkills();
+  }
+
+  /** Home page: the 10 most wanted kinds of work in a city (cached 24 h per city). */
+  @Get('categories/top')
+  top(@Query() q: TopSkillsQueryDto) {
+    return this.catalog.topSkills(q.cityId);
   }
 
   /** Search-box suggestions: "nal" → नल / Plumber. */

@@ -97,6 +97,16 @@ describe('Google-first auth with one-time phone verification (e2e)', () => {
     const res = await ctx.http().post(api('/auth/link/phone/send')).set(bearer(g.tokens.accessToken)).send({ phone: nextPhone() }).expect(429);
     expect(res.body.code).toBe('PHONE_VERIFY_LIMIT');
   });
+  it('a Google account email is fixed: cannot be changed or removed', async () => {
+    const g = await google('fixed-email@example.com', 'Fixed Email');
+    expect(g.user).toMatchObject({ email: 'fixed-email@example.com', emailVerified: true });
+    const change = await ctx.http().patch(api('/me')).set(bearer(g.tokens.accessToken)).send({ email: 'other@example.com' }).expect(403);
+    expect(change.body.code).toBe('EMAIL_FROM_GOOGLE');
+    await ctx.http().patch(api('/me')).set(bearer(g.tokens.accessToken)).send({ email: '' }).expect(403);
+    // saving the same address (e.g. the form re-sent) is fine
+    await ctx.http().patch(api('/me')).set(bearer(g.tokens.accessToken)).send({ email: 'fixed-email@example.com', name: 'Renamed' }).expect(200);
+  });
+
   it('verification on: a number cannot just be typed in, and a typed (unverified) number goes to whoever proves it', async () => {
     const a = await google('typed-a@example.com', 'Typed A');
     const refused = await ctx.http().patch(api('/me')).set(bearer(a.tokens.accessToken)).send({ phone: nextPhone() }).expect(403);
