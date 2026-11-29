@@ -1,4 +1,4 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { IsIn, IsInt, IsNumber, IsOptional, IsString, Length, Max, Min, ValidateIf } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/dto/pagination.dto';
 
@@ -41,4 +41,11 @@ export class SearchWorkersQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsIn(['rating', 'distance'])
   sort: 'rating' | 'distance' = 'rating';
+
+  /** Narrow the results to workers whose name contains this text (the search-results filter box). */
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @Length(2, 60)
+  name?: string;
 }

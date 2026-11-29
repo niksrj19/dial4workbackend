@@ -49,6 +49,8 @@ export class SearchService {
     else if (cityId) add('ws.city_id = ?', cityId);
     else if (q.stateId) add('ws.state_id = ?', q.stateId);
     if (q.minRating) add('ws.avg_rating >= ?', q.minRating);
+    // Name filter: plain "contains", with % and _ typed by the person treated as normal characters.
+    if (q.name) add(`ws.name ILIKE ? ESCAPE '\\'`, `%${q.name.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
     const whereSql = where.join(' AND ');
     const [{ total }] = await this.db.query(`SELECT count(*)::int AS total FROM worker_search ws WHERE ${whereSql}`, [...params]);
 
@@ -72,7 +74,8 @@ export class SearchService {
       params,
     );
 
-    await this.logSearch(q, user, skillId, items.map((i: { id: string }) => i.id), cityId);
+    // Typing in the name box or paging is not a new search: only the first page counts for analytics.
+    if (!q.name && q.offset === 0) await this.logSearch(q, user, skillId, items.map((i: { id: string }) => i.id), cityId);
     const skill = this.catalog.getSkill(skillId)!;
     return {
       skill: { id: skill.id, nameEn: skill.nameEn, nameHi: skill.nameHi },
