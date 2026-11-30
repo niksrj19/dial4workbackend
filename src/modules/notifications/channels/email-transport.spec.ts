@@ -6,14 +6,14 @@ describe('email transport', () => {
   it('none → nothing is sent', () => {
     expect(smtpOptions({ ...base, provider: 'none' })).toBeNull();
   });
-  it('hostinger preset: smtp.hostinger.com, 465 SSL', () => {
-    expect(smtpOptions(base)).toMatchObject({ host: 'smtp.hostinger.com', port: 465, secure: true, auth: { user: 'admin@dial4work.com' } });
+  it('hostinger preset: smtp.hostinger.com, 587 SSL', () => {
+    expect(smtpOptions(base)).toMatchObject({ host: 'smtp.hostinger.com', port: 587, secure: true, auth: { user: 'admin@dial4work.com' } });
   });
   it('hostinger on 587 uses STARTTLS', () => {
     expect(smtpOptions({ ...base, port: 587 })).toMatchObject({ host: 'smtp.hostinger.com', port: 587, secure: false, requireTLS: true });
   });
   it('gmail preset', () => {
-    expect(smtpOptions({ ...base, provider: 'gmail' })).toMatchObject({ host: 'smtp.gmail.com', port: 465, secure: true });
+    expect(smtpOptions({ ...base, provider: 'gmail' })).toMatchObject({ host: 'smtp.gmail.com', port: 587, secure: true });
   });
   it('custom smtp needs a host', () => {
     expect(() => smtpOptions({ ...base, provider: 'smtp' })).toThrow('SMTP_HOST');
