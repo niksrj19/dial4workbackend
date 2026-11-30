@@ -26,7 +26,9 @@
     "seed:demo": "ts-node src/database/seeds/demo-data.ts",
     "seed:demo:dist": "node dist/database/seeds/demo-data.js",
     "reset-data": "ts-node src/database/seeds/reset-data.ts",
-    "reset-data:prod": "node dist/database/seeds/reset-data.js"
+    "reset-data:prod": "node dist/database/seeds/reset-data.js",
+    "email:test": "ts-node src/scripts/email-test.ts",
+    "email:test:prod": "node dist/scripts/email-test.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1177.0",

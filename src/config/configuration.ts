@@ -1,3 +1,4 @@
+import { EmailConfig, EmailProvider } from '../modules/notifications/channels/email-transport';
 /**
  * Typed view of the environment. Inject with `ConfigService<AppConfig, true>` and read
  * e.g. `config.get('auth.accessSecret', { infer: true })`.
@@ -48,7 +49,7 @@ export interface AppConfig {
     r2PublicBaseUrl: string;
     maxUploadBytes: number;
   };
-  gmail: { user: string; appPassword: string };
+  email: EmailConfig;
   jobsEnabled: boolean;
   /**
    * The frontend's cache-clearing endpoint (https://www.dial4work.com/api/revalidate) and its
@@ -62,6 +63,22 @@ const list = (v?: string) =>
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
+
+function emailConfig(): EmailConfig {
+  const env = process.env;
+  const legacyGmail = !env.EMAIL_USER && !!env.GMAIL_USER;
+  const provider = (env.EMAIL_PROVIDER || (legacyGmail ? 'gmail' : env.EMAIL_USER ? 'smtp' : 'none')) as EmailProvider;
+  return {
+    provider,
+    user: env.EMAIL_USER || env.GMAIL_USER || '',
+    password: env.EMAIL_PASSWORD || env.GMAIL_APP_PASSWORD || '',
+    from: env.EMAIL_FROM ?? '',
+    fromName: env.EMAIL_FROM_NAME ?? 'dial4work',
+    host: env.SMTP_HOST ?? '',
+    port: env.SMTP_PORT ? Number(env.SMTP_PORT) : null,
+    secure: env.SMTP_SECURE ? env.SMTP_SECURE === 'true' : null,
+  };
+}
 
 export default (): AppConfig => ({
   env: (process.env.NODE_ENV as AppConfig['env']) ?? 'development',
@@ -110,7 +127,7 @@ export default (): AppConfig => ({
     r2PublicBaseUrl: (process.env.R2_PUBLIC_BASE_URL ?? '').replace(/\/+$/, ''),
     maxUploadBytes: Number(process.env.MAX_UPLOAD_MB ?? 5) * 1024 * 1024,
   },
-  gmail: { user: process.env.GMAIL_USER ?? '', appPassword: process.env.GMAIL_APP_PASSWORD ?? '' },
+  email: emailConfig(),
   jobsEnabled: String(process.env.JOBS_ENABLED ?? 'true') === 'true',
   frontendRevalidate: { url: process.env.FRONTEND_REVALIDATE_URL ?? '', secret: process.env.REVALIDATE_SECRET ?? '' },
 });

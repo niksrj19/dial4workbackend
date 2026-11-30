@@ -22,5 +22,6 @@ process.env.PHONE_VERIFICATION_ENABLED = 'true';
 process.env.GOOGLE_CLIENT_ID = 'test-client-id';
 process.env.TURNSTILE_SECRET = '';
 process.env.GMAIL_USER = '';
+process.env.EMAIL_PROVIDER = 'none';
 process.env.PUBLIC_APP_URL = 'https://app.example.test';
 process.env.INTERNAL_API_SECRET = 'test-internal-secret-shared-with-the-web-app-1234';
