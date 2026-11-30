@@ -1,3 +1,4 @@
+import { EMAIL_PROVIDERS } from '../modules/notifications/channels/email-transport';
 import * as Joi from 'joi';
 
 /** Fails fast at boot if a required environment variable is missing or malformed. */
@@ -54,6 +55,19 @@ export const envValidationSchema = Joi.object({
   R2_PUBLIC_BASE_URL: Joi.string().uri().allow('').default(''),
   MAX_UPLOAD_MB: Joi.number().min(1).max(20).default(5),
 
+  /**
+   * Email: none (log only) | gmail | hostinger | smtp (any other SMTP service, with SMTP_HOST).
+   * Empty = gmail if the old GMAIL_* settings are present, otherwise none.
+   */
+  EMAIL_PROVIDER: Joi.string().valid('', ...EMAIL_PROVIDERS).default(''),
+  EMAIL_USER: Joi.string().allow('').default(''),
+  EMAIL_PASSWORD: Joi.string().allow('').default(''),
+  EMAIL_FROM: Joi.string().email().allow('').default(''),
+  EMAIL_FROM_NAME: Joi.string().max(60).allow('').default('dial4work'),
+  SMTP_HOST: Joi.string().hostname().allow('').default(''),
+  SMTP_PORT: Joi.number().port().allow('').default(''),
+  SMTP_SECURE: Joi.boolean().allow('').default(''),
+  // Old Gmail-only settings, still read when EMAIL_* are not set.
   GMAIL_USER: Joi.string().allow('').default(''),
   GMAIL_APP_PASSWORD: Joi.string().allow('').default(''),
 

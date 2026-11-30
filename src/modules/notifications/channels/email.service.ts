@@ -1,10 +1,11 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createTransport, Transporter } from 'nodemailer';
 import { Repository } from 'typeorm';
 import { AppConfig } from '../../../config/configuration';
 import { MessageLog } from '../entities/message-log.entity';
+import { fromHeader, smtpOptions } from './email-transport';
 
 export interface EmailMessage {
   to: string;
@@ -16,23 +17,38 @@ export interface EmailMessage {
 }
 
 /**
- * Sends email through Gmail SMTP (app password). Without credentials it only logs —
- * so local development never sends real mail. Gmail allows roughly 500 mails/day;
- * swap the transport for SES/Brevo later without touching callers.
+ * Sends email over SMTP through the provider chosen in .env (EMAIL_PROVIDER: hostinger, gmail,
+ * or any SMTP service). With EMAIL_PROVIDER=none it only logs, so local development never sends
+ * real mail. Callers don't know or care which provider is used.
  */
 @Injectable()
-export class EmailService {
+export class EmailService implements OnModuleInit {
   private readonly logger = new Logger(EmailService.name);
   private readonly transport: Transporter | null;
   private readonly from: string;
+  private readonly provider: string;
 
   constructor(
     config: ConfigService<AppConfig, true>,
     @InjectRepository(MessageLog) private readonly logs: Repository<MessageLog>,
   ) {
-    const { user, appPassword } = config.get('gmail', { infer: true });
-    this.from = user;
-    this.transport = user && appPassword ? createTransport({ service: 'gmail', auth: { user, pass: appPassword } }) : null;
+    const email = config.get('email', { infer: true });
+    this.provider = email.provider;
+    this.from = fromHeader(email);
+    const options = email.user && email.password ? smtpOptions(email) : null;
+    this.transport = options ? createTransport(options) : null;
+  }
+
+  /** Checks the login once at startup (in the background, never delaying boot) so a wrong password shows in the logs. */
+  onModuleInit() {
+    if (!this.transport) {
+      this.logger.log('Email: not configured (EMAIL_PROVIDER=none) — emails are only logged');
+      return;
+    }
+    this.transport.verify().then(
+      () => this.logger.log(`Email: ${this.provider} ready, sending as ${this.from}`),
+      (err: unknown) => this.logger.error(`Email: ${this.provider} login failed — check EMAIL_USER / EMAIL_PASSWORD: ${err instanceof Error ? err.message : String(err)}`),
+    );
   }
 
   async send(msg: EmailMessage): Promise<void> {
