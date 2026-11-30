@@ -56,9 +56,16 @@ export class WorkersService {
   }
 
   async getMyProfile(userId: string) {
-    const profile = await this.ensureProfile(userId);
+    let profile = await this.ensureProfile(userId);
     const skillIds = await this.skillIdsOf(userId);
     const checklist = await this.checklist(userId, profile, skillIds);
+    // Self-heal: if the listing state disagrees with the checklist (an event was missed or ran
+    // before a change landed), re-run the listing and search update now instead of leaving the
+    // worker stuck on "Finish your profile" with everything done.
+    if (isChecklistComplete(checklist) !== profile.isListed) {
+      await this.emitChanged(userId, 'profile');
+      profile = (await this.findProfile(userId)) ?? profile;
+    }
     return {
       ...this.view(profile),
       skills: skillIds.map((id) => this.catalog.getSkill(id)).filter(Boolean),

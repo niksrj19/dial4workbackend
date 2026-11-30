@@ -37,4 +37,15 @@ describe('Account in one call (e2e)', () => {
     expect(res.body.cities.some((x: { id: number }) => x.id === ref.ajmerCityId)).toBe(true);
     expect(JSON.stringify(res.body)).not.toContain('Account Worker');
   });
+
+  it('a worker stuck as not listed with everything done is fixed when the profile is read', async () => {
+    const w = await onboardWorker(ctx, { name: 'Stuck Worker', skillIds: [ref.plumberId], areaId: ref.vaishaliId, agreementId: ref.agreementId });
+    // Simulate a missed update: listing switched off and search rows gone while the checklist is complete.
+    await ctx.db.query(`UPDATE worker_profiles SET is_listed = false WHERE user_id = $1`, [w.userId]);
+    await ctx.db.query(`DELETE FROM worker_search WHERE worker_id = $1`, [w.userId]);
+    const res = await ctx.http().get(api('/workers/me/profile')).set(w.auth).expect(200);
+    expect(res.body).toMatchObject({ readyToList: true, isListed: true });
+    const [{ n }] = await ctx.db.query(`SELECT count(*)::int AS n FROM worker_search WHERE worker_id = $1`, [w.userId]);
+    expect(n).toBe(1);
+  });
 });

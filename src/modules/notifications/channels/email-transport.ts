@@ -6,7 +6,7 @@ import type SMTPTransport from 'nodemailer/lib/smtp-transport';
  */
 export const EMAIL_PRESETS = {
   gmail: { host: 'smtp.gmail.com', port: 465, secure: true },
-  hostinger: { host: 'smtp.hostinger.com', port: 587, secure: true },
+  hostinger: { host: 'smtp.hostinger.com', port: 465, secure: true },
 } as const;
 
 export type EmailProvider = 'none' | keyof typeof EMAIL_PRESETS | 'smtp';

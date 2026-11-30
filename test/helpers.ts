@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import { createHmac } from 'crypto';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
+import { ExampleRecorder } from './example-recorder';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
 import { seed } from '../src/database/seeds/run-seed';
@@ -155,6 +156,7 @@ export async function createTestApp(): Promise<TestContext> {
   Logger.overrideLogger(['error']);
   const app = moduleRef.createNestApplication({ rawBody: true });
   configureApp(app);
+  if (process.env.RECORD_API_EXAMPLES) app.useGlobalInterceptors(new ExampleRecorder(process.env.RECORD_API_EXAMPLES));
   await app.init();
   return {
     app,
