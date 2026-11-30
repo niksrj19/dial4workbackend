@@ -4,6 +4,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { DomainEvents, LeadUpdated, ReviewChanged, WorkerChanged } from '../../common/events/domain-events';
 import { AgreementsService } from '../agreements/agreements.service';
+import { EntitlementsService } from '../payments/entitlements.service';
 import { CatalogService } from '../catalog/catalog.service';
 import { ReviewsService } from '../reviews/reviews.service';
 import { UsersService } from '../users/users.service';
@@ -24,6 +25,7 @@ export class SearchIndexer {
     private readonly users: UsersService,
     private readonly agreements: AgreementsService,
     private readonly catalog: CatalogService,
+    private readonly entitlements: EntitlementsService,
   ) {}
 
   @OnEvent(DomainEvents.WorkerChanged, { async: true, promisify: true })
@@ -45,7 +47,8 @@ export class SearchIndexer {
   async reindex(workerId: string): Promise<void> {
     try {
       const listed = await this.workers.evaluateListing(workerId);
-      if (!listed) {
+      // Profile complete but no plan and no free leads left (payments on) → not shown to customers.
+      if (!listed || !(await this.entitlements.hasAccess(workerId))) {
         await this.db.query(`DELETE FROM worker_search WHERE worker_id = $1`, [workerId]);
         return;
       }

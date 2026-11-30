@@ -155,7 +155,7 @@ export class WorkersService {
     const skillIds = await this.skillIdsOf(workerId);
     const [stats] = await this.db.query(
       `SELECT COALESCE(max(avg_rating), 0)::float AS "avgRating", COALESCE(max(review_count), 0)::int AS "reviewCount",
-              COALESCE(max(verified_jobs), 0)::int AS "verifiedJobs"
+              COALESCE(max(verified_jobs), 0)::int AS "verifiedJobs", count(*)::int AS "searchRows"
        FROM worker_search WHERE worker_id = $1`,
       [workerId],
     );
@@ -165,10 +165,13 @@ export class WorkersService {
       name: user.name,
       photoUrl: photoConsent ? user.photoUrl : null,
       experienceBand: profile.experienceBand,
-      isAvailable: profile.isAvailable,
+      // Out of search (e.g. no plan and no free leads left) = can't be contacted right now.
+      isAvailable: profile.isAvailable && stats.searchRows > 0,
       area: area ? { id: area.id, nameEn: area.nameEn, nameHi: area.nameHi } : null,
       skills: skillIds.map((id) => this.catalog.getSkill(id)).filter(Boolean),
-      ...stats,
+      avgRating: stats.avgRating,
+      reviewCount: stats.reviewCount,
+      verifiedJobs: stats.verifiedJobs,
     };
   }
 

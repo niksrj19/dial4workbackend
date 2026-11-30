@@ -16,6 +16,7 @@ export const SERVER_EVENTS = [
   'consent_changed',
   'worker_listed',
   'plan_purchased',
+  'referral_bonus_granted',
   'referral_applied',
 ] as const;
 

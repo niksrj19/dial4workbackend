@@ -8,7 +8,9 @@ import { configureApp } from '../src/app.setup';
 import { seed } from '../src/database/seeds/run-seed';
 import { buildTypeOrmOptions } from '../src/database/typeorm.options';
 import { GoogleVerifier } from '../src/modules/auth/services/google-verifier.service';
-import { RazorpayGateway } from '../src/modules/payments/razorpay.gateway';
+import { ConfigService } from '@nestjs/config';
+import { AppError } from '../src/common/errors/app-error';
+import { GatewayUnavailable, RazorpayGateway, RazorpayOrder, RazorpayPayment, RazorpayRefund } from '../src/modules/payments/razorpay.gateway';
 import { SettingsService } from '../src/modules/settings/settings.service';
 import { ObjectStorage } from '../src/modules/storage/object-storage';
 
@@ -49,13 +51,71 @@ export const fakeGoogle = {
   },
 };
 
-/** Fake Razorpay: orders are created locally; signature check is the real HMAC logic. */
+export const TEST_KEY_SECRET = 'test-key-secret-123';
+export const TEST_WEBHOOK_SECRET = 'test-webhook-secret-123';
+
+/**
+ * Fake Razorpay: no network. Orders are made locally; tests script what Razorpay "reports" for an
+ * order (`attempts`) and can make it unreachable (`down`). Signature checks are the real code.
+ */
 export class FakeRazorpay extends RazorpayGateway {
-  orders = 0;
-  async createOrder(_creds: unknown, amountPaise: number, receipt: string) {
-    this.orders += 1;
-    return { id: `order_test_${this.orders}_${Date.now()}`, amount: amountPaise, currency: 'INR', receipt };
+  orders: RazorpayOrder[] = [];
+  attempts = new Map<string, RazorpayPayment[]>();
+  refunds = new Map<string, RazorpayRefund[]>();
+  refundCalls = 0;
+  down = false;
+  refuseRefund = false;
+
+  constructor() {
+    super(new ConfigService({ razorpay: { keyId: 'rzp_test_FAKEKEY123', keySecret: TEST_KEY_SECRET, webhookSecret: TEST_WEBHOOK_SECRET, apiBase: 'https://razorpay.invalid' } }) as never);
   }
+  private maybeDown() {
+    if (this.down) throw new GatewayUnavailable('fake razorpay is down');
+  }
+  async createOrder(amountPaise: number, receipt: string) {
+    this.maybeDown();
+    const order = { id: `order_T${this.orders.length + 1}x${Date.now().toString(36)}`, amount: amountPaise, currency: 'INR', receipt };
+    this.orders.push(order);
+    return order;
+  }
+  async orderPayments(orderId: string) {
+    this.maybeDown();
+    return this.attempts.get(orderId) ?? [];
+  }
+  async refund(paymentId: string, amountPaise: number) {
+    this.refundCalls += 1;
+    this.maybeDown();
+    if (this.refuseRefund) throw new AppError('PAYMENT_GATEWAY_ERROR', 400);
+    const r: RazorpayRefund = { id: `rfnd_T${this.refundCalls}`, payment_id: paymentId, amount: amountPaise, status: 'processed' };
+    this.refunds.set(paymentId, [...(this.refunds.get(paymentId) ?? []), r]);
+    return r;
+  }
+  async refundsOf(paymentId: string) {
+    this.maybeDown();
+    return this.refunds.get(paymentId) ?? [];
+  }
+  /** Razorpay says money was taken for this order. */
+  capture(orderId: string, amount?: number, id = `pay_T${Math.random().toString(36).slice(2, 12)}`) {
+    const order = this.orders.find((o) => o.id === orderId);
+    const p: RazorpayPayment = { id, order_id: orderId, amount: amount ?? order?.amount ?? 0, currency: 'INR', status: 'captured' };
+    this.attempts.set(orderId, [...(this.attempts.get(orderId) ?? []), p]);
+    return p;
+  }
+}
+
+/** What Checkout hands the browser after a successful payment. */
+export function checkoutSuccess(orderId: string, paymentId = `pay_C${Math.random().toString(36).slice(2, 12)}`, secret = TEST_KEY_SECRET) {
+  return {
+    razorpay_order_id: orderId,
+    razorpay_payment_id: paymentId,
+    razorpay_signature: createHmac('sha256', secret).update(`${orderId}|${paymentId}`).digest('hex'),
+  };
+}
+
+/** A signed webhook body, as Razorpay would send it. */
+export function signedWebhook(body: unknown, secret = TEST_WEBHOOK_SECRET) {
+  const raw = JSON.stringify(body);
+  return { raw, signature: createHmac('sha256', secret).update(raw).digest('hex') };
 }
 
 /** Fresh schema for every test file: drop everything, run migrations, seed. */

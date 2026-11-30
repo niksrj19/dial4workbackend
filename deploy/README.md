@@ -37,7 +37,7 @@ Docker and the `deploy` user already exist. Once:
    nano api.env    # from deploy/api.env.example
    chmod 600 .env api.env
    ```
-   Generate secrets with `openssl rand -base64 48`, and `-base64 32` for `SECRETS_MASTER_KEY` and `POSTGRES_PASSWORD`. **Save a copy of both files somewhere safe**, because restoring backups needs them.
+   Generate secrets with `openssl rand -base64 48` (also for `POSTGRES_PASSWORD`); the Razorpay keys come from your Razorpay dashboard. **Save a copy of both files somewhere safe**, because restoring backups needs them.
 3. **Key for GitHub Actions** (on your PC):
    ```bash
    ssh-keygen -t ed25519 -f dial4work_deploy -C github-actions -N ""

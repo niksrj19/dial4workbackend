@@ -52,10 +52,21 @@ export class Subscription {
   @Column({ name: 'credits_left', type: 'int', nullable: true })
   creditsLeft: number | null;
 
+  /** When the "your plan ends in 3 days" reminder went out. */
+  @Column({ name: 'reminded_at', type: 'timestamptz', nullable: true })
+  remindedAt: Date | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
 }
 
+export type PaymentStatus = 'created' | 'paid' | 'failed' | 'expired' | 'review' | 'refund_pending' | 'refunded';
+
+/**
+ * One Razorpay order. created → paid (checkout, webhook or the confirmation job) | failed |
+ * expired (abandoned) | review (unclear after 3 checks — admin decides). paid → refund_pending →
+ * refunded (admin only).
+ */
 @Entity('payments')
 export class Payment {
   @PrimaryGeneratedColumn('uuid')
@@ -66,6 +77,9 @@ export class Payment {
 
   @Column({ name: 'worker_id', type: 'uuid' })
   workerId: string;
+
+  @Column({ name: 'plan_id', type: 'int', nullable: true })
+  planId: number | null;
 
   @Column({ name: 'razorpay_order_id', type: 'varchar', length: 64 })
   razorpayOrderId: string;
@@ -80,16 +94,87 @@ export class Payment {
   currency: string;
 
   @Column({ type: 'varchar', length: 16, default: 'created' })
-  status: 'created' | 'paid' | 'failed';
+  status: PaymentStatus;
 
   @Column({ type: 'jsonb', nullable: true })
   raw: Record<string, unknown> | null;
+
+  @Column({ name: 'paid_at', type: 'timestamptz', nullable: true })
+  paidAt: Date | null;
+
+  /** Confirmation checks with Razorpay so far (at most 3). */
+  @Column({ name: 'check_attempts', type: 'int', default: 0 })
+  checkAttempts: number;
+
+  @Column({ name: 'next_check_at', type: 'timestamptz', nullable: true })
+  nextCheckAt: Date | null;
+
+  @Column({ name: 'last_error', type: 'text', nullable: true })
+  lastError: string | null;
+
+  @Column({ name: 'refund_id', type: 'varchar', length: 64, nullable: true })
+  refundId: string | null;
+
+  @Column({ name: 'refunded_at', type: 'timestamptz', nullable: true })
+  refundedAt: Date | null;
+
+  @Column({ name: 'refund_reason', type: 'text', nullable: true })
+  refundReason: string | null;
+
+  @Column({ name: 'refunded_by', type: 'uuid', nullable: true })
+  refundedBy: string | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
 
   @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
   updatedAt: Date;
+}
+
+/** What happened to a payment, in order — shown to admins. */
+@Entity('payment_events')
+export class PaymentEvent {
+  @PrimaryGeneratedColumn({ type: 'bigint' })
+  id: string;
+
+  @Column({ name: 'payment_id', type: 'uuid' })
+  paymentId: string;
+
+  /** order_created, checkout_verified, webhook, check, paid, failed, expired, review, refund_*, … */
+  @Column({ type: 'varchar', length: 32 })
+  type: string;
+
+  /** Who reported it: checkout | webhook | job | admin | system */
+  @Column({ type: 'varchar', length: 16 })
+  source: string;
+
+  @Column({ type: 'jsonb', nullable: true })
+  detail: Record<string, unknown> | null;
+
+  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
+  createdAt: Date;
+}
+
+/** Extra free leads (e.g. a referred worker went live). Never expire. */
+@Entity('lead_bonuses')
+export class LeadBonus {
+  @PrimaryGeneratedColumn({ type: 'bigint' })
+  id: string;
+
+  @Column({ name: 'worker_id', type: 'uuid' })
+  workerId: string;
+
+  @Column({ name: 'referral_id', type: 'uuid', nullable: true })
+  referralId: string | null;
+
+  @Column({ type: 'int' })
+  leads: number;
+
+  @Column({ type: 'varchar', length: 24, default: 'referral' })
+  reason: string;
+
+  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
+  createdAt: Date;
 }
 
 /** Double-entry record of money movements. Every payment writes balanced rows. */

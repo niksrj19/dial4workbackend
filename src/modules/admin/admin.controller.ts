@@ -1,11 +1,11 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Put, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
 import { AuthUser } from '../../common/auth/auth-user';
 import { CurrentUser, Roles } from '../../common/auth/decorators';
 import { ANY_STAFF, OPS_OR_SUPER, Role } from '../../common/auth/role.enum';
 import { AdminService } from './admin.service';
-import { AdminUsersQueryDto, AuditQueryDto, SetStaffRolesDto, SetStatusDto, SetWorkerAreaDto } from './dto/admin.dto';
+import { AdminUsersQueryDto, AuditQueryDto, SetStaffRolesDto, DeleteUserDto, SetStatusDto, SetWorkerAreaDto } from './dto/admin.dto';
 
 @ApiTags('Admin')
 @ApiBearerAuth()
@@ -30,6 +30,14 @@ export class AdminController {
   @Patch('users/:id/status')
   setStatus(@Param('id', ParseUUIDPipe) id: string, @Body() dto: SetStatusDto, @CurrentUser() me: AuthUser, @Req() req: Request) {
     return this.admin.setStatus(id, dto.status, me.id, dto.reason, req.ip);
+  }
+
+  /** Permanently remove a user and their data (super admin). Users with payments can only be disabled. */
+  @Roles(Role.SuperAdmin)
+  @HttpCode(200)
+  @Post('users/:id/delete')
+  deleteUser(@Param('id', ParseUUIDPipe) id: string, @Body() dto: DeleteUserDto, @CurrentUser() me: AuthUser, @Req() req: Request) {
+    return this.admin.deleteUser(id, me.id, dto.reason, req.ip);
   }
 
   @Roles(Role.SuperAdmin)

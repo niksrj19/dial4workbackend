@@ -35,7 +35,7 @@ export const ERROR_MESSAGES = {
   WORKER_NOT_CONTACTABLE: { en: 'This worker cannot be contacted right now', hi: 'इस कारीगर से अभी संपर्क नहीं हो सकता' },
   REVEAL_LIMIT: { en: 'Daily limit for viewing numbers reached', hi: 'आज नंबर देखने की सीमा पूरी हो गई' },
   CANNOT_CONTACT_SELF: { en: 'You cannot contact yourself', hi: 'आप खुद से संपर्क नहीं कर सकते' },
-  NO_LEAD_CREDITS: { en: 'This worker has no lead credits left', hi: 'इस कारीगर के लीड क्रेडिट खत्म हो गए' },
+  NO_LEAD_CREDITS: { en: 'This worker isn’t taking new customers right now', hi: 'यह कारीगर अभी नए ग्राहक नहीं ले रहा' },
 
   REVIEW_WINDOW: { en: 'You can rate between 24 hours and 30 days after contact', hi: 'संपर्क के 24 घंटे से 30 दिन के बीच रेटिंग दे सकते हैं' },
   REVIEW_EXISTS: { en: 'You already rated this contact', hi: 'आप पहले ही रेटिंग दे चुके हैं' },
@@ -47,6 +47,13 @@ export const ERROR_MESSAGES = {
   PAYMENT_KEYS_MISSING: { en: 'Payment gateway keys are not configured', hi: 'भुगतान की चाबियाँ सेट नहीं हैं' },
   PAYMENT_GATEWAY_ERROR: { en: 'Payment gateway error', hi: 'भुगतान गेटवे में गड़बड़ी' },
   WEBHOOK_SIGNATURE_INVALID: { en: 'Invalid webhook signature', hi: 'अमान्य वेबहुक' },
+  PAYMENT_GATEWAY_UNAVAILABLE: { en: 'Payments are not reachable right now. Nothing was charged — please try again in a minute.', hi: 'अभी भुगतान सेवा से जुड़ नहीं पा रहे। कोई पैसा नहीं कटा — एक मिनट बाद फिर कोशिश करें।' },
+  PAYMENT_KEYS_INVALID: { en: 'Payment gateway keys were rejected', hi: 'भुगतान की चाबियाँ अमान्य हैं' },
+  PAYMENT_SIGNATURE_INVALID: { en: 'We couldn’t confirm this payment. If money was taken, it will be checked automatically.', hi: 'हम इस भुगतान की पुष्टि नहीं कर पाए। अगर पैसे कटे हैं तो अपने-आप जाँच होगी।' },
+  REFUND_IN_PROGRESS: { en: 'A refund for this payment is already in progress', hi: 'इस भुगतान का रिफंड पहले से चल रहा है' },
+  NOT_REFUNDABLE: { en: 'Only paid payments can be refunded', hi: 'सिर्फ़ पूरे हुए भुगतान का रिफंड हो सकता है' },
+  USER_HAS_PAYMENTS: { en: 'This user has payments on record, so they can only be disabled', hi: 'इस यूज़र के भुगतान दर्ज हैं, इसलिए इसे सिर्फ़ बंद किया जा सकता है' },
+  REFUND_FAILED: { en: 'Razorpay did not accept the refund. Nothing was refunded.', hi: 'Razorpay ने रिफंड स्वीकार नहीं किया। कोई रिफंड नहीं हुआ।' },
   SETTING_UNKNOWN: { en: 'Unknown setting', hi: 'अज्ञात सेटिंग' },
 
   STORAGE_NOT_CONFIGURED: { en: 'Photo upload is not available yet', hi: 'फ़ोटो अपलोड अभी उपलब्ध नहीं है' },

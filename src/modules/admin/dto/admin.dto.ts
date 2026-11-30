@@ -40,3 +40,9 @@ export class AuditQueryDto extends PaginationQueryDto {
   @IsUUID()
   adminId?: string;
 }
+
+export class DeleteUserDto {
+  @IsString()
+  @Length(5, 300)
+  reason!: string;
+}

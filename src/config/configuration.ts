@@ -37,7 +37,8 @@ export interface AppConfig {
     whatsappAccessToken: string;
     whatsappTemplate: string;
   };
-  secretsMasterKey: string;
+  /** From .env only. keyId is public (Checkout); keySecret / webhookSecret stay in the API. */
+  razorpay: { keyId: string; keySecret: string; webhookSecret: string; apiBase: string };
   storage: {
     r2AccountId: string;
     r2AccessKeyId: string;
@@ -95,7 +96,12 @@ export default (): AppConfig => ({
     whatsappAccessToken: process.env.WHATSAPP_ACCESS_TOKEN ?? '',
     whatsappTemplate: process.env.WHATSAPP_OTP_TEMPLATE ?? 'login_otp',
   },
-  secretsMasterKey: process.env.SECRETS_MASTER_KEY!,
+  razorpay: {
+    keyId: process.env.RAZORPAY_KEY_ID ?? '',
+    keySecret: process.env.RAZORPAY_KEY_SECRET ?? '',
+    webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET ?? '',
+    apiBase: process.env.RAZORPAY_API_BASE ?? 'https://api.razorpay.com/v1',
+  },
   storage: {
     r2AccountId: process.env.R2_ACCOUNT_ID ?? '',
     r2AccessKeyId: process.env.R2_ACCESS_KEY_ID ?? '',

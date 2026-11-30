@@ -13,7 +13,13 @@ export const DomainEvents = {
   WorkerListed: 'worker.listed',
   /** Customer outcome or worker confirmation recorded on a lead. payload: LeadUpdated */
   LeadUpdated: 'lead.updated',
+  /** An admin changed a runtime setting. payload: SettingChanged */
+  SettingChanged: 'setting.changed',
 } as const;
+
+export interface SettingChanged {
+  key: string;
+}
 
 export interface LeadUpdated {
   leadId: string;
@@ -22,7 +28,8 @@ export interface LeadUpdated {
 
 export interface WorkerChanged {
   workerId: string;
-  reason: 'profile' | 'skills' | 'availability' | 'agreement' | 'consent' | 'status' | 'rating' | 'phone';
+  /** billing: plan bought / ended / refunded, free leads used up, referral bonus. */
+  reason: 'profile' | 'skills' | 'availability' | 'agreement' | 'consent' | 'status' | 'rating' | 'phone' | 'billing';
 }
 
 export interface ReviewChanged {

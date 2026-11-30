@@ -36,7 +36,16 @@ export const envValidationSchema = Joi.object({
   GOOGLE_CLIENT_ID: Joi.string().allow('').default(''),
   TURNSTILE_SECRET: Joi.string().allow('').default(''),
 
-  SECRETS_MASTER_KEY: Joi.string().base64().required(),
+  /**
+   * Razorpay — from the environment only (never the database or the admin panel).
+   * The key id may be shown to browsers (Checkout needs it); the two secrets never leave the API.
+   */
+  RAZORPAY_KEY_ID: Joi.string().pattern(/^rzp_(test|live)_[A-Za-z0-9]+$/).allow('').default(''),
+  RAZORPAY_KEY_SECRET: Joi.string().min(8).allow('').default(''),
+  /** Set the same value on the webhook in the Razorpay dashboard. Empty = webhooks refused. */
+  RAZORPAY_WEBHOOK_SECRET: Joi.string().min(8).allow('').default(''),
+  /** Only for tests / a local stand-in. */
+  RAZORPAY_API_BASE: Joi.string().uri({ scheme: ['http', 'https'] }).default('https://api.razorpay.com/v1'),
 
   R2_ACCOUNT_ID: Joi.string().allow('').default(''),
   R2_ACCESS_KEY_ID: Joi.string().allow('').default(''),
