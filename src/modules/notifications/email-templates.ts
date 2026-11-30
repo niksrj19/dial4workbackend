@@ -89,3 +89,12 @@ export function newRatingEmail(p: { lang: Lang; workerName: string | null; custo
     ...layout(p.lang, blocks, p.link, FOOTER),
   };
 }
+
+/** A short notice with one button (plans and payments): same layout as the others. */
+export function noticeEmail(p: { lang: Lang; subject: Record<Lang, string>; heading: Record<Lang, string>; body: Record<Lang, string>; button: Record<Lang, string>; link: string }): RenderedEmail {
+  const blocks: Record<Lang, Block> = {
+    hi: { heading: p.heading.hi, body: p.body.hi, button: p.button.hi },
+    en: { heading: p.heading.en, body: p.body.en, button: p.button.en },
+  };
+  return { subject: p.subject[p.lang], ...layout(p.lang, blocks, p.link, FOOTER) };
+}

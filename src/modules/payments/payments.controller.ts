@@ -1,69 +1,112 @@
-import { Body, Controller, Get, Headers, HttpCode, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Query, RawBodyRequest, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { SkipThrottle } from '@nestjs/throttler';
-import { RawBodyRequest } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { Request } from 'express';
 import { AuthUser } from '../../common/auth/auth-user';
 import { CurrentUser, Public, Roles } from '../../common/auth/decorators';
 import { OPS_OR_SUPER, Role } from '../../common/auth/role.enum';
-import { DateRangeQueryDto } from '../analytics/dto/analytics.dto';
-import { istToday } from '../analytics/analytics.service';
-import { CreateOrderDto, CreatePlanDto } from './dto/payments.dto';
+import { AdminPaymentsQueryDto, CreateOrderDto, CreatePlanDto, RefundDto, UpdatePlanDto, VerifyPaymentDto } from './dto/payments.dto';
 import { PaymentsService } from './payments.service';
 
-@ApiTags('Payments (off until enabled by admin)')
+/**
+ * Worker endpoints always act on the logged-in worker (from the verified token) — never on an id
+ * sent in the request. Admin endpoints are role-checked; refunds are ops/super admin only.
+ */
+@ApiTags('Payments')
+@ApiBearerAuth()
 @Controller()
 export class PaymentsController {
   constructor(private readonly payments: PaymentsService) {}
 
-  @ApiBearerAuth()
+  // ---------------------------------------------------------------- worker
+
   @Roles(Role.Worker)
   @Get('plans')
   plans() {
     return this.payments.listActivePlans();
   }
 
-  @ApiBearerAuth()
+  /** Free leads left, active plan, paid-until date, plans to buy. */
   @Roles(Role.Worker)
-  @Get('workers/me/subscription')
-  mySubscription(@CurrentUser() user: AuthUser) {
-    return this.payments.mySubscription(user.id);
+  @Get('workers/me/billing')
+  billing(@CurrentUser() user: AuthUser) {
+    return this.payments.billing(user.id);
   }
 
-  @ApiBearerAuth()
   @Roles(Role.Worker)
-  @Post('subscriptions/order')
-  createOrder(@CurrentUser() user: AuthUser, @Body() dto: CreateOrderDto) {
+  @Get('workers/me/payments')
+  myPayments(@CurrentUser() user: AuthUser) {
+    return this.payments.myPayments(user.id);
+  }
+
+  /** Step 1 of Checkout: create (or reopen) the Razorpay order. */
+  @Roles(Role.Worker)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('payments/orders')
+  createOrder(@Body() dto: CreateOrderDto, @CurrentUser() user: AuthUser) {
     return this.payments.createOrder(user.id, dto.planId);
   }
 
-  /** Called by Razorpay. Authenticated by the X-Razorpay-Signature header, not a JWT. */
-  @Public()
-  @SkipThrottle()
-  @Post('webhooks/razorpay')
+  /** Step 3 of Checkout: the three values Razorpay returned; signature checked here. */
+  @Roles(Role.Worker)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @HttpCode(200)
+  @Post('payments/verify')
+  verify(@Body() dto: VerifyPaymentDto, @CurrentUser() user: AuthUser) {
+    return this.payments.verify(user.id, dto);
+  }
+
+  /** Razorpay → us. No login: authenticated by the webhook signature. */
+  @Public()
+  @HttpCode(200)
+  @Post('webhooks/razorpay')
   webhook(@Req() req: RawBodyRequest<Request>, @Headers('x-razorpay-signature') signature?: string) {
     return this.payments.handleWebhook(req.rawBody, signature);
   }
 
-  @ApiBearerAuth()
+  // ---------------------------------------------------------------- admin
+
+  @Roles(...OPS_OR_SUPER, Role.Analyst)
+  @Get('admin/payments')
+  adminList(@Query() q: AdminPaymentsQueryDto) {
+    return this.payments.adminList(q);
+  }
+
+  @Roles(...OPS_OR_SUPER, Role.Analyst)
+  @Get('admin/payments/:id')
+  adminDetail(@Param('id', ParseUUIDPipe) id: string) {
+    return this.payments.adminDetail(id);
+  }
+
+  @Roles(...OPS_OR_SUPER)
+  @HttpCode(200)
+  @Post('admin/payments/:id/recheck')
+  recheck(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    return this.payments.adminRecheck(id, user.id);
+  }
+
+  @Roles(...OPS_OR_SUPER)
+  @HttpCode(200)
+  @Post('admin/payments/:id/refund')
+  refund(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RefundDto, @CurrentUser() user: AuthUser) {
+    return this.payments.adminRefund(id, dto.reason, user.id);
+  }
+
   @Roles(...OPS_OR_SUPER)
   @Get('admin/plans')
   allPlans() {
     return this.payments.allPlans();
   }
 
-  @ApiBearerAuth()
   @Roles(Role.SuperAdmin)
   @Post('admin/plans')
   createPlan(@Body() dto: CreatePlanDto, @CurrentUser() user: AuthUser) {
     return this.payments.createPlan(dto, user.id);
   }
 
-  @ApiBearerAuth()
-  @Roles(Role.OpsAdmin, Role.Analyst, Role.SuperAdmin)
-  @Get('admin/revenue')
-  revenue(@Query() q: DateRangeQueryDto) {
-    return this.payments.revenue(q.from ?? '2000-01-01', q.to ?? istToday());
+  @Roles(Role.SuperAdmin)
+  @Patch('admin/plans/:id')
+  updatePlan(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdatePlanDto, @CurrentUser() user: AuthUser) {
+    return this.payments.updatePlan(id, dto, user.id);
   }
 }

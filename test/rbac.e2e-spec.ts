@@ -58,7 +58,7 @@ describe('Roles & data isolation (e2e)', () => {
       await ctx.http().put(api('/admin/settings/reveal_daily_limit')).set(ops.auth).send({ value: 25 }).expect(200);
       const res = await ctx.http().put(api('/admin/settings/payments_enabled')).set(ops.auth).send({ value: true }).expect(403);
       expect(res.body.code).toBe('FORBIDDEN');
-      await ctx.http().put(api('/admin/settings/payments_mode')).set(ops.auth).send({ value: 'live' }).expect(403);
+      await ctx.http().put(api('/admin/settings/free_leads_total')).set(ops.auth).send({ value: 5 }).expect(403);
     });
 
     it('settings values are type-checked', async () => {

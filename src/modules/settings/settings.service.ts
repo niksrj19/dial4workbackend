@@ -1,9 +1,11 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AuthUser } from '../../common/auth/auth-user';
 import { Role } from '../../common/auth/role.enum';
 import { AppError } from '../../common/errors/app-error';
+import { DomainEvents, SettingChanged } from '../../common/events/domain-events';
 import { AuditService } from '../audit/audit.service';
 import { AppSetting } from './entities/app-setting.entity';
 import { isSettingKey, SETTING_DEFAULTS, SETTINGS, SettingKey, SettingValues } from './settings.registry';
@@ -21,6 +23,7 @@ export class SettingsService {
   constructor(
     @InjectRepository(AppSetting) private readonly settings: Repository<AppSetting>,
     private readonly audit: AuditService,
+    private readonly events: EventEmitter2,
   ) {}
 
   async all(): Promise<SettingValues> {
@@ -58,6 +61,8 @@ export class SettingsService {
     await this.settings.upsert({ key, value: value as object, updatedBy: actor.id }, ['key']);
     this.cache = null;
     await this.audit.record({ adminId: actor.id, action: 'setting.update', targetType: 'setting', targetId: key, meta: { before, after: value }, ip });
+    // e.g. payments switched on, or the free-lead allowance changed → who is visible may change.
+    if (before !== value) await this.events.emitAsync(DomainEvents.SettingChanged, { key } satisfies SettingChanged);
     return this.all();
   }
 

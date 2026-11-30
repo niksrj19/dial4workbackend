@@ -4,7 +4,7 @@ import { AppConfig } from '../../config/configuration';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, MoreThan, Repository } from 'typeorm';
-import { DomainEvents, LeadRevealed, LeadUpdated } from '../../common/events/domain-events';
+import { DomainEvents, LeadRevealed, LeadUpdated, WorkerChanged } from '../../common/events/domain-events';
 import { AppError } from '../../common/errors/app-error';
 import { AgreementsService } from '../agreements/agreements.service';
 import { AnalyticsService } from '../analytics/analytics.service';
@@ -12,6 +12,7 @@ import { JobsService } from '../jobs/jobs.service';
 import { EmailService } from '../notifications/channels/email.service';
 import { rateWorkerEmail } from '../notifications/email-templates';
 import { NotificationsService } from '../notifications/notifications.service';
+import { BillingNotifier } from '../payments/billing-notifier';
 import { EntitlementsService } from '../payments/entitlements.service';
 import { SettingsService } from '../settings/settings.service';
 import { UsersService } from '../users/users.service';
@@ -24,6 +25,9 @@ export const LEAD_FOLLOWUP_JOB = 'lead-followup';
 const RATING_OPENS_AFTER_MS = 24 * 3600_000;
 const SAME_LEAD_WINDOW_MS = 24 * 3600_000;
 
+/** Warn the worker when this many free leads are left. */
+const LOW_FREE_LEADS = 10;
+
 @Injectable()
 export class LeadsService implements OnModuleInit {
   constructor(
@@ -33,6 +37,7 @@ export class LeadsService implements OnModuleInit {
     private readonly users: UsersService,
     private readonly agreements: AgreementsService,
     private readonly entitlements: EntitlementsService,
+    private readonly billing: BillingNotifier,
     private readonly settings: SettingsService,
     private readonly analytics: AnalyticsService,
     private readonly notifications: NotificationsService,
@@ -82,10 +87,19 @@ export class LeadsService implements OnModuleInit {
     const limit = await this.settings.get('reveal_daily_limit');
     if ((await this.countTodayForCustomer(customerId)) >= limit) throw new AppError('REVEAL_LIMIT', HttpStatus.TOO_MANY_REQUESTS);
 
-    const lead = await this.db.transaction(async (em) => {
-      await this.entitlements.consumeLeadCredit(workerId, em);
-      return em.getRepository(ContactLead).save(em.getRepository(ContactLead).create({ customerId, workerId, skillId, areaId: areaId ?? null }));
+    const { lead, credit } = await this.db.transaction(async (em) => {
+      const credit = await this.entitlements.consumeLeadCredit(workerId, em);
+      const saved = await em.getRepository(ContactLead).save(
+        em.getRepository(ContactLead).create({ customerId, workerId, skillId, areaId: areaId ?? null, creditSource: credit.source }),
+      );
+      return { lead: saved, credit };
     });
+    // Free leads running out: warn at 10 left; at 0 the worker leaves search until they pick a plan.
+    if (credit.freeLeftAfter === LOW_FREE_LEADS) await this.billing.leadsLow(workerId, LOW_FREE_LEADS);
+    if (credit.freeLeftAfter === 0) {
+      await this.events.emitAsync(DomainEvents.WorkerChanged, { workerId, reason: 'billing' } satisfies WorkerChanged);
+      await this.billing.leadsOver(workerId);
+    }
 
     await this.analytics.track({
       eventName: 'number_revealed',

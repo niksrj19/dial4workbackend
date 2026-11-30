@@ -53,11 +53,11 @@ export async function seed(db: DataSource) {
     );
   }
 
-  // Example plans, inactive until you set real prices.
+  // The two plans (also created by the PaymentsV2 migration). Never overwrites prices changed in admin.
   await db.query(
     `INSERT INTO plans (code, name_en, name_hi, price_paise, duration_days, lead_credits, is_active) VALUES
-       ('monthly', 'Monthly plan', 'मासिक प्लान', 0, 30, NULL, false),
-       ('credits-20', '20 lead credits', '20 लीड क्रेडिट', 0, 90, 20, false)
+       ('monthly', 'Monthly', 'मासिक', 2500, 30, NULL, true),
+       ('yearly', 'Yearly', 'वार्षिक', 25000, 365, NULL, true)
      ON CONFLICT (code) DO NOTHING`,
   );
 

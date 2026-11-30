@@ -1,7 +1,7 @@
 {
   "name": "skills-marketplace-api",
   "version": "0.1.0",
-  "description": "Backend for the bilingual skills marketplace (workers + customers) \u2014 NestJS + PostgreSQL/PostGIS",
+  "description": "Backend for the bilingual skills marketplace (workers + customers) — NestJS + PostgreSQL/PostGIS",
   "private": true,
   "license": "UNLICENSED",
   "scripts": {
@@ -24,7 +24,9 @@
     "test:cov": "jest --config jest.config.js --coverage --runInBand",
     "postman": "ts-node scripts/build-postman.ts",
     "seed:demo": "ts-node src/database/seeds/demo-data.ts",
-    "seed:demo:dist": "node dist/database/seeds/demo-data.js"
+    "seed:demo:dist": "node dist/database/seeds/demo-data.js",
+    "reset-data": "ts-node src/database/seeds/reset-data.ts",
+    "reset-data:prod": "node dist/database/seeds/reset-data.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1177.0",

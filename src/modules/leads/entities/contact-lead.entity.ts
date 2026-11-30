@@ -26,6 +26,10 @@ export class ContactLead {
   @Column({ name: 'revealed_at', type: 'timestamptz', default: () => 'now()' })
   revealedAt: Date;
 
+  /** Which allowance this lead used: free (the 50 + bonus), plan, or free_mode (payments off). */
+  @Column({ name: 'credit_source', type: 'varchar', length: 10, nullable: true })
+  creditSource: 'free' | 'plan' | 'free_mode' | null;
+
   @Column({ name: 'customer_outcome', type: 'varchar', length: 16, nullable: true })
   customerOutcome: LeadOutcome | null;
 
