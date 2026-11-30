@@ -34,7 +34,7 @@ export class WorkerProfile {
   @Column({ name: 'is_available', type: 'boolean', default: true })
   isAvailable: boolean;
 
-  /** True only when every listing rule passes (see WorkersService.evaluateListing). */
+  /** True only when every listing rule passes (set by the search indexer through WorkersService.applyListing). */
   @Column({ name: 'is_listed', type: 'boolean', default: false })
   isListed: boolean;
 

@@ -28,7 +28,9 @@
     "reset-data": "ts-node src/database/seeds/reset-data.ts",
     "reset-data:prod": "node dist/database/seeds/reset-data.js",
     "email:test": "ts-node src/scripts/email-test.ts",
-    "email:test:prod": "node dist/scripts/email-test.js"
+    "email:test:prod": "node dist/scripts/email-test.js",
+    "reindex-workers": "ts-node src/scripts/reindex-workers.ts",
+    "reindex-workers:prod": "node dist/scripts/reindex-workers.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1177.0",

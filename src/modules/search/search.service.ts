@@ -52,7 +52,7 @@ export class SearchService {
     // Name filter: plain "contains", with % and _ typed by the person treated as normal characters.
     if (q.name) add(`ws.name ILIKE ? ESCAPE '\\'`, `%${q.name.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
     const whereSql = where.join(' AND ');
-    const [{ total }] = await this.db.query(`SELECT count(*)::int AS total FROM worker_search ws WHERE ${whereSql}`, [...params]);
+    const [{ total }] = await this.db.query(`SELECT count(*)::int AS total FROM worker_search ws JOIN worker_profiles wp ON wp.user_id = ws.worker_id AND wp.is_listed WHERE ${whereSql}`, [...params]);
 
     let distanceSql = 'NULL::float';
     let orderSql = 'ws.rating_score DESC, ws.review_count DESC, ws.worker_id';
@@ -68,6 +68,7 @@ export class SearchService {
               ws.avg_rating::float AS "avgRating", ws.review_count AS "reviewCount", ws.verified_jobs AS "verifiedJobs",
               ws.area_id AS "areaId", a.name_en AS "areaEn", a.name_hi AS "areaHi", ${distanceSql} AS "distanceKm"
        FROM worker_search ws JOIN areas a ON a.id = ws.area_id
+            JOIN worker_profiles wp ON wp.user_id = ws.worker_id AND wp.is_listed
        WHERE ${whereSql}
        ORDER BY ${orderSql}
        LIMIT $${params.length - 1} OFFSET $${params.length}`,

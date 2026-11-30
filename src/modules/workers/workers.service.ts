@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import { Role } from '../../common/auth/role.enum';
 import { DomainEvents, WorkerChanged } from '../../common/events/domain-events';
 import { AppError } from '../../common/errors/app-error';
@@ -75,18 +75,18 @@ export class WorkersService {
   }
 
   async updateProfile(userId: string, dto: UpdateWorkerProfileDto) {
-    const profile = await this.ensureProfile(userId);
+    await this.ensureProfile(userId);
+    // Only the fields that changed are written: saving the whole row could put back a stale
+    // is_listed written by the search indexer a moment earlier.
+    const patch: Partial<WorkerProfile> = {};
     if (dto.areaId !== undefined) {
       const { area, city, state } = await this.locations.resolveArea(dto.areaId);
-      profile.areaId = area.id;
-      profile.cityId = city.id;
-      profile.stateId = state.id;
-      profile.location = area.location;
+      Object.assign(patch, { areaId: area.id, cityId: city.id, stateId: state.id, location: area.location });
     }
-    if (dto.experienceBand !== undefined) profile.experienceBand = dto.experienceBand;
-    if (dto.travelRadiusKm !== undefined) profile.travelRadiusKm = dto.travelRadiusKm;
-    if (dto.bio !== undefined) profile.bio = dto.bio.trim() || null;
-    await this.profiles.save(profile);
+    if (dto.experienceBand !== undefined) patch.experienceBand = dto.experienceBand;
+    if (dto.travelRadiusKm !== undefined) patch.travelRadiusKm = dto.travelRadiusKm;
+    if (dto.bio !== undefined) patch.bio = dto.bio.trim() || null;
+    if (Object.keys(patch).length) await this.profiles.update({ userId }, patch as never);
     await this.emitChanged(userId, 'profile');
     return this.getMyProfile(userId);
   }
@@ -104,9 +104,8 @@ export class WorkersService {
   }
 
   async setAvailability(userId: string, isAvailable: boolean) {
-    const profile = await this.ensureProfile(userId);
-    profile.isAvailable = isAvailable;
-    await this.profiles.save(profile);
+    await this.ensureProfile(userId);
+    await this.profiles.update({ userId }, { isAvailable });
     await this.emitChanged(userId, 'availability');
     return { isAvailable };
   }
@@ -128,29 +127,39 @@ export class WorkersService {
     };
   }
 
-  /**
-   * Re-checks the listing rules and flips is_listed. Called by the search indexer whenever
-   * something about the worker changes. Returns the new state.
-   */
-  async evaluateListing(workerId: string): Promise<boolean> {
+  /** Is the listing checklist complete right now? null = the user has no worker profile. Fresh reads only. */
+  async isReadyToList(workerId: string): Promise<boolean | null> {
     const profile = await this.findProfile(workerId);
-    if (!profile) return false;
-    const listed = isChecklistComplete(await this.checklist(workerId, profile));
-    if (listed !== profile.isListed) {
-      const firstTime = listed && !profile.listedAt;
-      profile.isListed = listed;
-      if (firstTime) profile.listedAt = new Date();
-      // Completing the profile always makes the worker visible ("available") to customers.
-      // The worker can still go offline later through PATCH /workers/me/availability
-      // (the button for that is hidden in the app for now).
-      if (listed) profile.isAvailable = true;
-      await this.profiles.save(profile);
-      if (firstTime) {
-        await this.analytics.track({ eventName: 'worker_listed', userId: workerId, workerId, cityId: profile.cityId, areaId: profile.areaId });
-        await this.events.emitAsync(DomainEvents.WorkerListed, { workerId });
-      }
-    }
-    return listed;
+    if (!profile) return null;
+    return isChecklistComplete(await this.checklist(workerId, profile));
+  }
+
+  /**
+   * Writes the listing state inside the search indexer's transaction, touching only the listing
+   * columns (never a stale copy of the whole row). Completing the profile also makes the worker
+   * "available" again. Returns true when this is the worker's first listing ever.
+   */
+  async applyListing(workerId: string, listed: boolean, em: EntityManager): Promise<boolean> {
+    const result = await em.query(
+      `UPDATE worker_profiles w
+          SET is_listed = $2,
+              listed_at = CASE WHEN $2 AND w.listed_at IS NULL THEN now() ELSE w.listed_at END,
+              is_available = CASE WHEN $2 AND NOT w.is_listed THEN true ELSE w.is_available END
+         FROM (SELECT listed_at FROM worker_profiles WHERE user_id = $1 FOR UPDATE) old
+        WHERE w.user_id = $1
+        RETURNING (old.listed_at IS NULL AND $2) AS "firstTime"`,
+      [workerId, listed],
+    );
+    // TypeORM returns [rows, rowCount] for UPDATE … RETURNING.
+    const rows = (Array.isArray(result[0]) ? result[0] : result) as { firstTime: boolean }[];
+    return !!rows[0]?.firstTime;
+  }
+
+  /** After the first listing is committed: analytics + WorkerListed (referral qualifies, inviter's bonus). */
+  async afterFirstListed(workerId: string) {
+    const profile = await this.findProfile(workerId);
+    await this.analytics.track({ eventName: 'worker_listed', userId: workerId, workerId, cityId: profile?.cityId, areaId: profile?.areaId });
+    await this.events.emitAsync(DomainEvents.WorkerListed, { workerId });
   }
 
   /** Public profile for customers. Phone number is NOT included — that needs a reveal (lead). */

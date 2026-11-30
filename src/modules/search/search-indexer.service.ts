@@ -8,6 +8,7 @@ import { EntitlementsService } from '../payments/entitlements.service';
 import { CatalogService } from '../catalog/catalog.service';
 import { ReviewsService } from '../reviews/reviews.service';
 import { UsersService } from '../users/users.service';
+import { WorkerProfile } from '../workers/entities/worker.entities';
 import { WorkersService } from '../workers/workers.service';
 
 /**
@@ -43,23 +44,45 @@ export class SearchIndexer {
     return this.reindex(e.workerId);
   }
 
-  /** Rebuilds all search rows of one worker inside a transaction. */
-  async reindex(workerId: string): Promise<void> {
-    try {
-      const listed = await this.workers.evaluateListing(workerId);
-      // Profile complete but no plan and no free leads left (payments on) → not shown to customers.
-      if (!listed || !(await this.entitlements.hasAccess(workerId))) {
-        await this.db.query(`DELETE FROM worker_search WHERE worker_id = $1`, [workerId]);
-        return;
-      }
-      const profile = (await this.workers.findProfile(workerId))!;
-      const user = await this.users.getById(workerId);
-      const skillIds = await this.workers.skillIdsOf(workerId);
-      const stats = await this.reviews.statsForWorker(workerId);
-      const showPhoto = await this.agreements.hasConsent(workerId, 'show_photo');
+  /** Re-checks running for each worker: they are run one after another, never side by side. */
+  private readonly running = new Map<string, Promise<void>>();
 
-      await this.db.transaction(async (em) => {
+  /**
+   * Re-checks one worker's listing and rebuilds their search rows. Calls for the same worker are
+   * queued, so two changes arriving together can't interleave (one deciding "not ready" from old
+   * data after the other decided "ready"). is_listed and the search rows are written in the same
+   * transaction, so they always agree.
+   */
+  reindex(workerId: string): Promise<void> {
+    const previous = this.running.get(workerId) ?? Promise.resolve();
+    const next = previous.catch(() => undefined).then(() => this.reindexNow(workerId));
+    this.running.set(workerId, next);
+    const cleanup = () => {
+      if (this.running.get(workerId) === next) this.running.delete(workerId);
+    };
+    next.then(cleanup, cleanup);
+    return next;
+  }
+
+  private async reindexNow(workerId: string): Promise<void> {
+    try {
+      // Decide from fresh data, read after any earlier re-check for this worker has finished.
+      const ready = await this.workers.isReadyToList(workerId);
+      if (ready === null) return; // no worker profile
+      // Profile complete but no plan and no free leads left (payments on) → listed, but not shown to customers.
+      const inSearch = ready && (await this.entitlements.hasAccess(workerId));
+      const skillIds = inSearch ? await this.workers.skillIdsOf(workerId) : [];
+      const user = inSearch ? await this.users.getById(workerId) : null;
+      const stats = inSearch ? await this.reviews.statsForWorker(workerId) : null;
+      const showPhoto = inSearch ? await this.agreements.hasConsent(workerId, 'show_photo') : false;
+
+      const firstTime = await this.db.transaction(async (em) => {
+        // Also serialises across API processes, if there is ever more than one.
+        await em.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`reindex:${workerId}`]);
+        const first = await this.workers.applyListing(workerId, ready, em);
         await em.query(`DELETE FROM worker_search WHERE worker_id = $1`, [workerId]);
+        if (!inSearch || !user || !stats) return first;
+        const profile = await em.getRepository(WorkerProfile).findOneOrFail({ where: { userId: workerId } });
         for (const skillId of skillIds) {
           const skill = this.catalog.getSkill(skillId);
           if (!skill) continue;
@@ -74,7 +97,9 @@ export class SearchIndexer {
             ],
           );
         }
+        return first;
       });
+      if (firstTime) await this.workers.afterFirstListed(workerId);
     } catch (err) {
       this.logger.error(`reindex(${workerId}) failed: ${String(err)}`);
       throw err;
