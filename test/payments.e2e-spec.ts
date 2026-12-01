@@ -1,4 +1,6 @@
 import { PaymentsService } from '../src/modules/payments/payments.service';
+import { BillingNotifier } from '../src/modules/payments/billing-notifier';
+import { SearchIndexer } from '../src/modules/search/search-indexer.service';
 import {
   api,
   checkoutSuccess,
@@ -327,6 +329,35 @@ describe('Payments: free leads, plans, Razorpay (e2e)', () => {
       // Going live again (e.g. after editing the profile) does not pay twice.
       await ctx.http().put(api('/workers/me/profile')).set(newbie.auth).send({ experienceBand: '3-5', areaId: ref.vaishaliId }).expect(200);
       expect((await billing(inviter)).bonusLeads).toBe(2);
+    });
+  });
+
+  describe('hourly job: plan expiry and reminders', () => {
+    it('ends finished plans for the right worker and reminds only once', async () => {
+      const w = await onboardWorker(ctx, { name: 'Expiring Worker', skillIds: [ref.plumberId], areaId: ref.vaishaliId, agreementId: ref.agreementId });
+      await ctx.db.query(
+        `INSERT INTO subscriptions (worker_id, plan_id, status, starts_at, ends_at) VALUES
+           ($1, $2, 'active', now() - interval '31 days', now() - interval '1 minute'),
+           ($1, $2, 'active', now(), now() + interval '1 day')`,
+        [w.userId, monthlyId],
+      );
+      const reindexed: unknown[] = [];
+      const indexer = ctx.app.get(SearchIndexer);
+      const realReindex = indexer.reindex.bind(indexer);
+      const reindexSpy = jest.spyOn(indexer, 'reindex').mockImplementation((id: string) => (reindexed.push(id), realReindex(id)));
+      const remindSpy = jest.spyOn(ctx.app.get(BillingNotifier), 'planEndingSoon');
+      try {
+        const res = await service.expireAndRemind();
+        expect(res.ended).toBe(1);
+        expect(reindexed).toEqual([w.userId]); // never undefined
+        await service.expireAndRemind(); // next hour: no second reminder
+        expect(remindSpy.mock.calls.filter((c) => c[0] === w.userId)).toHaveLength(1);
+      } finally {
+        reindexSpy.mockRestore();
+        remindSpy.mockRestore();
+      }
+      const statuses = await ctx.db.query(`SELECT status FROM subscriptions WHERE worker_id = $1 ORDER BY ends_at`, [w.userId]);
+      expect(statuses.map((r: { status: string }) => r.status)).toEqual(['expired', 'active']);
     });
   });
 

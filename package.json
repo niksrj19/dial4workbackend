@@ -30,7 +30,9 @@
     "email:test": "ts-node src/scripts/email-test.ts",
     "email:test:prod": "node dist/scripts/email-test.js",
     "reindex-workers": "ts-node src/scripts/reindex-workers.ts",
-    "reindex-workers:prod": "node dist/scripts/reindex-workers.js"
+    "reindex-workers:prod": "node dist/scripts/reindex-workers.js",
+    "storage:test": "ts-node src/scripts/storage-test.ts",
+    "storage:test:prod": "node dist/scripts/storage-test.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1177.0",
