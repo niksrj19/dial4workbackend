@@ -394,9 +394,9 @@ export class PaymentsService implements OnModuleInit {
 
   /** Hourly: end finished plans (the worker may become hidden) and remind 3 days before the last paid day. */
   async expireAndRemind() {
-    const ended: { worker_id: string }[] = await this.db.query(
+    const ended = returnedRows<{ worker_id: string }>(await this.db.query(
       `UPDATE subscriptions SET status = 'expired' WHERE status = 'active' AND ends_at <= now() RETURNING worker_id`,
-    );
+    ));
     for (const workerId of new Set(ended.map((r) => r.worker_id))) await this.workerChanged(workerId);
 
     const due: { id: string; worker_id: string; ends_at: Date }[] = await this.db.query(
@@ -407,7 +407,7 @@ export class PaymentsService implements OnModuleInit {
     for (const s of due) {
       const msLeft = new Date(s.ends_at).getTime() - Date.now();
       if (msLeft > 3 * DAY_MS) continue;
-      const [row] = await this.db.query(`UPDATE subscriptions SET reminded_at = now() WHERE id = $1 AND reminded_at IS NULL RETURNING id`, [s.id]);
+      const [row] = returnedRows(await this.db.query(`UPDATE subscriptions SET reminded_at = now() WHERE id = $1 AND reminded_at IS NULL RETURNING id`, [s.id]));
       if (row) await this.notifier.planEndingSoon(s.worker_id, new Date(s.ends_at));
     }
     return { ended: ended.length };
@@ -628,4 +628,9 @@ export class PaymentsService implements OnModuleInit {
       await this.notifier.refunded(done.workerId, done.amountPaise);
     }
   }
+}
+
+/** TypeORM returns [rows, rowCount] for UPDATE/DELETE … RETURNING, but plain rows for SELECT/INSERT. */
+function returnedRows<T = Record<string, unknown>>(result: unknown): T[] {
+  return (Array.isArray(result) && Array.isArray(result[0]) ? result[0] : result) as T[];
 }
