@@ -31,7 +31,7 @@ export class BillingNotifier {
         await this.email.send({
           to: user.email,
           template: type,
-          ...noticeEmail({ lang: user.preferredLanguage, subject: title, heading: title, body, button: { en: 'Open plans', hi: 'प्लान देखें' }, link: `${this.appUrl}/worker/plan` }),
+          ...noticeEmail({ lang: user.preferredLanguage, subject: title, heading: title, body, button: { en: 'Open plans', hi: 'प्लान देखें' }, link: `${this.appUrl}/plan` }),
         });
       }
     } catch (err) {
