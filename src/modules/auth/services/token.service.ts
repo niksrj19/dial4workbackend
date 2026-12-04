@@ -48,7 +48,7 @@ export class TokenService {
   }
 
   async issue(user: User, userAgent?: string, familyId: string = randomUUID()): Promise<TokenPair> {
-    const accessPayload: AccessTokenPayload = { sub: user.id, roles: user.roles, typ: 'access' };
+    const accessPayload: AccessTokenPayload = { sub: user.id, roles: user.roles, ver: user.sessionVersion ?? 0, typ: 'access' };
     const accessToken = this.jwt.sign(accessPayload); // default secret = JWT_ACCESS_SECRET
 
     const refreshPayload: RefreshTokenPayload = { sub: user.id, fam: familyId, jti: randomUUID(), typ: 'refresh' };
@@ -113,8 +113,13 @@ export class TokenService {
     await this.tokens.update({ tokenHash: sha256(refreshToken), revokedAt: IsNull() }, { revokedAt: new Date() });
   }
 
-  /** Logs a user out everywhere (used when an admin suspends the account or changes roles). */
+  /**
+   * Logs a user out everywhere, straight away (admin suspends the account or changes roles):
+   * refresh tokens are revoked, and raising the session version makes every access token
+   * already handed out fail on its next API call.
+   */
   async revokeAllForUser(userId: string): Promise<void> {
     await this.tokens.update({ userId, revokedAt: IsNull() }, { revokedAt: new Date() });
+    await this.users.endAllSessions(userId);
   }
 }

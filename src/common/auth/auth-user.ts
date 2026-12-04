@@ -9,6 +9,8 @@ export interface AuthUser {
 export interface AccessTokenPayload {
   sub: string;
   roles: Role[];
+  /** users.session_version when the token was issued. Missing on tokens from before this existed (= 0). */
+  ver?: number;
   typ: 'access';
 }
 

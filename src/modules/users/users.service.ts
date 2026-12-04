@@ -3,7 +3,9 @@ import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
+import { activeUserKey } from '../../common/auth/jwt-auth.guard';
 import { Role, SELF_SERVICE_ROLES, STAFF_ROLES } from '../../common/auth/role.enum';
+import { CacheService } from '../../common/cache/cache.service';
 import { AppError } from '../../common/errors/app-error';
 import { DomainEvents, WorkerChanged } from '../../common/events/domain-events';
 import { normalizeIndianPhone } from '../../common/util/phone';
@@ -20,6 +22,7 @@ export class UsersService {
     @InjectRepository(UserDevice) private readonly devices: Repository<UserDevice>,
     config: ConfigService<AppConfig, true>,
     private readonly events: EventEmitter2,
+    private readonly cache: CacheService,
   ) {
     this.phoneVerificationEnabled = config.get('auth.phoneVerificationEnabled', { infer: true });
   }
@@ -164,7 +167,7 @@ export class UsersService {
       throw new AppError('PHONE_NOT_VERIFIED', HttpStatus.FORBIDDEN);
     }
     if (!user.roles.includes(role)) user.roles = [...user.roles, role];
-    return this.users.save(user);
+    return this.saveRoles(user);
   }
 
   /** Replace the staff roles of a user, keeping their customer/worker roles. Super admin only. */
@@ -173,14 +176,27 @@ export class UsersService {
     const keep = user.roles.filter((r) => !(STAFF_ROLES as readonly Role[]).includes(r));
     const valid = staffRoles.filter((r) => (STAFF_ROLES as readonly Role[]).includes(r));
     user.roles = [...new Set([...keep, ...valid])];
-    return this.users.save(user);
+    return this.saveRoles(user);
   }
 
   /** Bootstrap: phones listed in SUPER_ADMIN_PHONES get the role on login. */
   async ensureRole(user: User, role: Role): Promise<User> {
     if (user.roles.includes(role)) return user;
     user.roles = [...user.roles, role];
-    return this.users.save(user);
+    return this.saveRoles(user);
+  }
+
+  /** Every access token issued so far stops working on its next call (see JwtAuthGuard). */
+  async endAllSessions(userId: string): Promise<void> {
+    await this.users.query(`UPDATE users SET session_version = session_version + 1 WHERE id = $1`, [userId]);
+    this.cache.clear(activeUserKey(userId));
+  }
+
+  /** The API reads roles from the database on each call (cached briefly), so drop the cached copy. */
+  private async saveRoles(user: User): Promise<User> {
+    const saved = await this.users.save(user);
+    this.cache.clear(activeUserKey(user.id));
+    return saved;
   }
 
   async setPhotoUrl(userId: string, photoUrl: string | null): Promise<User> {

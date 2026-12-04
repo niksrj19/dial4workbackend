@@ -28,6 +28,11 @@ export class User {
   @Column({ type: 'text', array: true, default: () => "'{}'" })
   roles: Role[];
 
+  /** Carried in every access token; raising it signs the person out everywhere at once. */
+  /** Never written by save() (a stale copy must not undo a sign-out); only endAllSessions() raises it. */
+  @Column({ name: 'session_version', type: 'int', default: 0, insert: false, update: false })
+  sessionVersion: number;
+
   /** Where this person looks for workers (customers). Set from home/search, changeable in Account. */
   @Column({ name: 'state_id', type: 'int', nullable: true })
   stateId: number | null;

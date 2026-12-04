@@ -5,6 +5,7 @@
 export const ERROR_MESSAGES = {
   VALIDATION_FAILED: { en: 'Some details are missing or wrong', hi: 'कुछ जानकारी गलत या अधूरी है' },
   UNAUTHENTICATED: { en: 'Please log in again', hi: 'कृपया फिर से लॉगिन करें' },
+  SESSION_ENDED: { en: 'You have been signed out. Please log in again', hi: 'आप साइन आउट हो गए हैं। कृपया फिर से लॉगिन करें' },
   FORBIDDEN: { en: 'You are not allowed to do this', hi: 'आपको यह करने की अनुमति नहीं है' },
   NOT_FOUND: { en: 'Not found', hi: 'नहीं मिला' },
   RATE_LIMITED: { en: 'Too many attempts, please wait', hi: 'बहुत ज़्यादा कोशिशें, थोड़ा रुकें' },

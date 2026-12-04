@@ -9,7 +9,7 @@ import { AppError } from '../errors/app-error';
 import { AccessTokenPayload, AuthUser } from './auth-user';
 import { IS_PUBLIC_KEY, OPTIONAL_AUTH_KEY } from './decorators';
 
-/** How long "this account is active" is remembered. Disable/delete clears it at once on this server. */
+/** How long an account's status, roles and session version are remembered. Changes clear it at once on this server. */
 const ACTIVE_TTL_MS = 30_000;
 export const activeUserKey = (userId: string) => `auth:active:${userId}`;
 
@@ -19,7 +19,8 @@ export const activeUserKey = (userId: string) => `auth:active:${userId}`;
  *
  * Each call: the token's signature is checked with the access-token secret, then the account must
  * still exist and be active — so a disabled or deleted user is locked out straight away, not when
- * their token expires.
+ * their token expires. Roles also come from the database, not the token, and a token issued before
+ * the person was signed out everywhere (suspend, admin role change) is refused with SESSION_ENDED.
  */
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -52,18 +53,20 @@ export class JwtAuthGuard implements CanActivate {
       if (isOptional) return true;
       throw new AppError('UNAUTHENTICATED', HttpStatus.UNAUTHORIZED);
     }
-    if (!(await this.isActive(payload.sub))) {
+    const account = await this.account(payload.sub);
+    if (!account || (payload.ver ?? 0) !== account.ver) {
       if (isOptional) return true;
-      throw new AppError('UNAUTHENTICATED', HttpStatus.UNAUTHORIZED);
+      throw new AppError('SESSION_ENDED', HttpStatus.UNAUTHORIZED);
     }
-    req.user = { id: payload.sub, roles: payload.roles ?? [] };
+    req.user = { id: payload.sub, roles: account.roles };
     return true;
   }
 
-  private isActive(userId: string): Promise<boolean> {
+  /** The account's current roles, or null if it no longer exists or is not active. */
+  private account(userId: string): Promise<{ roles: AuthUser['roles']; ver: number } | null> {
     return this.cache.wrap(activeUserKey(userId), ACTIVE_TTL_MS, async () => {
-      const [row] = await this.db.query(`SELECT status FROM users WHERE id = $1`, [userId]);
-      return row?.status === 'active';
+      const [row] = await this.db.query(`SELECT status, roles, session_version FROM users WHERE id = $1`, [userId]);
+      return row?.status === 'active' ? { roles: row.roles ?? [], ver: Number(row.session_version) } : null;
     });
   }
 
