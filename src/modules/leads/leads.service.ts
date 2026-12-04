@@ -133,12 +133,19 @@ export class LeadsService implements OnModuleInit {
               l.skill_id AS "skillId", s.name_en AS "skillEn", s.name_hi AS "skillHi",
               l.revealed_at AS "revealedAt", l.customer_outcome AS outcome,
               r.id AS "reviewId", r.stars,
-              (r.id IS NULL AND l.customer_outcome = 'hired'
+              (r.id IS NULL AND recent.id IS NOT NULL) AS "workerRatedRecently",
+              (r.id IS NULL AND recent.id IS NULL AND l.customer_outcome = 'hired'
                  AND l.revealed_at < now() - interval '24 hours' AND l.revealed_at > now() - interval '30 days') AS "canReview"
        FROM contact_leads l
        JOIN users u ON u.id = l.worker_id
        JOIN skills s ON s.id = l.skill_id
        LEFT JOIN reviews r ON r.lead_id = l.id
+       -- Same rule as ReviewsService.create: one rating per worker per customer every 30 days, whichever contact it came from.
+       LEFT JOIN LATERAL (
+         SELECT id FROM reviews rr
+          WHERE rr.customer_id = l.customer_id AND rr.worker_id = l.worker_id AND rr.created_at > now() - interval '30 days'
+          LIMIT 1
+       ) recent ON true
        WHERE l.customer_id = $1
        ORDER BY l.revealed_at DESC LIMIT $2 OFFSET $3`,
       [customerId, limit, offset],

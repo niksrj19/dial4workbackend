@@ -59,7 +59,7 @@ export class ReviewsService {
     const recentForWorker = await this.reviews.exist({
       where: { customerId, workerId: lead.workerId, createdAt: MoreThan(new Date(Date.now() - REVIEW_RULES.perWorkerCooldownMs)) },
     });
-    if (recentForWorker) throw new AppError('REVIEW_EXISTS', HttpStatus.CONFLICT);
+    if (recentForWorker) throw new AppError('REVIEW_WORKER_RECENT', HttpStatus.CONFLICT);
 
     const verified = lead.workerConfirmed === true;
     let review: Review;

@@ -163,6 +163,28 @@ describe('Marketplace flow (e2e): onboarding → search → reveal → rating', 
       const res = await ctx.http().get(api('/leads/mine')).set(customer.auth).expect(200);
       expect(res.body.items[0]).toMatchObject({ id: leadId, workerName: 'Mahesh Saini', outcome: 'hired' });
     });
+
+    it('one rating per worker every 30 days: another contact with the same worker shows no "Rate now"', async () => {
+      const w2 = await onboardWorker(ctx, { name: 'Twice Contacted', skillIds: [ref.plumberId], areaId: ref.vaishaliId, agreementId: ref.agreementId });
+      const c2 = await loginAs(ctx, 'customer', 'Repeat Customer');
+      const reveal = async () => (await ctx.http().post(api(`/workers/${w2.userId}/reveal`)).set(c2.auth).send({ skillId: ref.plumberId }).expect(200)).body.leadId as string;
+      const hire = async (id: string) => {
+        await ctx.http().post(api(`/leads/${id}/outcome`)).set(c2.auth).send({ outcome: 'hired' }).expect(200);
+        await ageLead(ctx, id, 26);
+      };
+      const first = await reveal();
+      await hire(first);
+      await ctx.http().post(api(`/leads/${first}/review`)).set(c2.auth).send({ stars: 5 }).expect(201);
+      const second = await reveal(); // first is >24h old, so this is a new contact
+      expect(second).not.toBe(first);
+      await hire(second);
+
+      const list = await ctx.http().get(api('/leads/mine')).set(c2.auth).expect(200);
+      expect(list.body.items.find((l: { id: string }) => l.id === second)).toMatchObject({ canReview: false, workerRatedRecently: true, stars: null });
+      expect(list.body.items.find((l: { id: string }) => l.id === first)).toMatchObject({ canReview: false, workerRatedRecently: false, stars: 5 });
+      const res = await ctx.http().post(api(`/leads/${second}/review`)).set(c2.auth).send({ stars: 4 }).expect(409);
+      expect(res.body.code).toBe('REVIEW_WORKER_RECENT');
+    });
   });
 
   describe('worker controls & safety rules', () => {

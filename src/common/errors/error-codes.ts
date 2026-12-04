@@ -40,6 +40,7 @@ export const ERROR_MESSAGES = {
 
   REVIEW_WINDOW: { en: 'You can rate between 24 hours and 30 days after contact', hi: 'संपर्क के 24 घंटे से 30 दिन के बीच रेटिंग दे सकते हैं' },
   REVIEW_EXISTS: { en: 'You already rated this contact', hi: 'आप पहले ही रेटिंग दे चुके हैं' },
+  REVIEW_WORKER_RECENT: { en: 'You already rated this worker in the last 30 days', hi: 'आप पिछले 30 दिनों में इस कारीगर को रेटिंग दे चुके हैं' },
   REVIEW_NEEDS_HIRE: { en: 'Rate only after the work was done', hi: 'काम होने के बाद ही रेटिंग दें' },
   REVIEW_REPLY_EXISTS: { en: 'You already replied to this review', hi: 'आप पहले ही जवाब दे चुके हैं' },
   ALREADY_REPORTED: { en: 'You already reported this', hi: 'आप पहले ही रिपोर्ट कर चुके हैं' },
