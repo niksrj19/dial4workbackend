@@ -13,6 +13,7 @@ import configuration, { AppConfig } from './config/configuration';
 import { envValidationSchema } from './config/env.validation';
 import { buildTypeOrmOptions } from './database/typeorm.options';
 import { HealthController } from './health/health.controller';
+import { AccountDeletionModule } from './modules/account-deletion/account-deletion.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { AgreementsModule } from './modules/agreements/agreements.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
@@ -65,6 +66,7 @@ import { WorkersModule } from './modules/workers/workers.module';
     UsersModule,
     AuthModule,
     StorageModule,
+    AccountDeletionModule,
 
     // ---- marketplace domain
     LocationsModule,

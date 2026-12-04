@@ -192,6 +192,11 @@ export class UsersService {
     this.cache.clear(activeUserKey(userId));
   }
 
+  /** Drop the guard's cached copy of this account, e.g. after it was deleted. */
+  forgetCachedAccount(userId: string): void {
+    this.cache.clear(activeUserKey(userId));
+  }
+
   /** The API reads roles from the database on each call (cached briefly), so drop the cached copy. */
   private async saveRoles(user: User): Promise<User> {
     const saved = await this.users.save(user);
