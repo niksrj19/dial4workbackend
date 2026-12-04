@@ -201,3 +201,6 @@ See `.env.example`. In production you **must** set: strong and *different* `JWT_
 - Get the WhatsApp OTP template approved by Meta (Authentication category) before going live.
 - Add a monthly job that creates `events` partitions per month (everything currently lands in the default partition, which works fine at the start).
 - When there is more than one API instance, swap the in-memory settings and catalog caches for Redis, or keep the short TTL that is already there.
+
+
+# steps to runon local docker compose up -d --build api

@@ -61,7 +61,7 @@ export class AdminService {
       throw AppError.forbidden({ reason: 'cannot_remove_own_super_admin' });
     }
     const user = await this.users.setStaffRoles(userId, roles);
-    await this.tokens.revokeAllForUser(userId); // new roles apply from the next login
+    await this.tokens.revokeAllForUser(userId); // signed out everywhere at once; new roles from the next login
     await this.audit.record({ adminId, action: 'user.roles', targetType: 'user', targetId: userId, meta: { roles }, ip });
     return this.users.toMe(user);
   }

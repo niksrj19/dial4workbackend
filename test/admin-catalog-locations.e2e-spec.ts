@@ -1,4 +1,4 @@
-import { api, createTestApp, loginAs, staff, superAdmin, Session, TestContext } from './helpers';
+import { api, clearOtpCooldown, createTestApp, loginAs, loginWithPhone, staff, superAdmin, Session, TestContext } from './helpers';
 
 /** Admin portal setup of countries → states → cities → areas, and categories → skills. */
 describe('Admin: locations and catalog (e2e)', () => {
@@ -25,6 +25,43 @@ describe('Admin: locations and catalog (e2e)', () => {
     }
     await ctx.http().post(api('/admin/locations/countries')).set(customer.auth).send({ code: 'NP', nameEn: 'Nepal', nameHi: 'नेपाल' }).expect(403);
     await ctx.http().post(api('/admin/categories')).set(analyst.auth).send({ slug: 'x-cat', nameEn: 'X', nameHi: 'X' }).expect(403);
+  });
+
+  it('adding and removing admins: only super admin can, and removal works at once on the same login', async () => {
+    const ops = await staff(ctx, ['ops_admin']);
+    const target = await loginAs(ctx, 'customer');
+    // ops admins cannot hand out roles
+    await ctx.http().put(api(`/admin/users/${target.userId}/roles`)).set(ops.auth).send({ roles: ['ops_admin'] }).expect(403);
+    // a staff filter lists the new admin
+    const list = await ctx.http().get(api('/admin/users?role=ops_admin&limit=100')).set(admin.auth).expect(200);
+    expect(list.body.items.map((u: { id: string }) => u.id)).toContain(ops.userId);
+    // removing the role signs them out everywhere at once: the same token no longer works anywhere
+    await ctx.http().get(api('/admin/categories')).set(ops.auth).expect(200);
+    const res = await ctx.http().put(api(`/admin/users/${ops.userId}/roles`)).set(admin.auth).send({ roles: [] }).expect(200);
+    expect(res.body.roles).not.toContain('ops_admin');
+    expect((await ctx.http().get(api('/admin/categories')).set(ops.auth).expect(401)).body.code).toBe('SESSION_ENDED');
+    expect((await ctx.http().get(api('/me')).set(ops.auth).expect(401)).body.code).toBe('SESSION_ENDED');
+    await ctx.http().post(api('/auth/refresh')).send({ refreshToken: ops.refreshToken }).expect(401);
+    // signing in again works, as a normal user
+    await clearOtpCooldown(ctx, ops.phone);
+    const again = await loginWithPhone(ctx, ops.phone);
+    await ctx.http().get(api('/me')).set(again.auth).expect(200);
+    await ctx.http().get(api('/admin/categories')).set(again.auth).expect(403);
+  });
+
+  it('suspending signs the person out at once; their old login keeps failing after re-activation', async () => {
+    const w = await loginAs(ctx, 'customer');
+    await ctx.http().get(api('/me')).set(w.auth).expect(200);
+    await ctx.http().patch(api(`/admin/users/${w.userId}/status`)).set(admin.auth).send({ status: 'suspended', reason: 'test' }).expect(200);
+    expect((await ctx.http().get(api('/me')).set(w.auth).expect(401)).body.code).toBe('SESSION_ENDED');
+    await ctx.http().patch(api(`/admin/users/${w.userId}/status`)).set(admin.auth).send({ status: 'active' }).expect(200);
+    expect((await ctx.http().get(api('/me')).set(w.auth).expect(401)).body.code).toBe('SESSION_ENDED');
+  });
+
+  it('a deleted user is signed out at once', async () => {
+    const c = await loginAs(ctx, 'customer');
+    await ctx.http().post(api(`/admin/users/${c.userId}/delete`)).set(admin.auth).send({ reason: 'test delete' }).expect(200);
+    expect((await ctx.http().get(api('/me')).set(c.auth).expect(401)).body.code).toBe('SESSION_ENDED');
   });
 
   it('builds a country → state → city → area chain that the public pickers then show', async () => {
