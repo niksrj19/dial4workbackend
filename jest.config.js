@@ -14,7 +14,12 @@ module.exports = {
       rootDir: 'test',
       testRegex: '.*\\.e2e-spec\\.ts$',
       setupFiles: ['<rootDir>/setup-env.ts'],
+      // Each file rebuilds the database (migrations + seed), which can take longer than 5s on Windows/Docker.
+      testTimeout: 60_000,
     },
   ],
+  // Every e2e file drops and rebuilds the same test database, so files must run one at a time.
+  // (npm test also passes --runInBand; this makes `npx jest` and editor test buttons safe too.)
+  maxWorkers: 1,
   collectCoverageFrom: ['<rootDir>/src/**/*.ts', '!**/*.module.ts', '!**/main.ts', '!**/migrations/**'],
 };
